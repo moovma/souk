@@ -721,6 +721,7 @@ class SoukWindow(wx.Dialog):
                 self.hint.SetLabel("Not available. Use \"Show other products\" to pick a close one by hand.")
             else:
                 self.hint.SetLabel("")
+            self.hint.SetForegroundColour(ui.RED if weak else ui.AMBER)  # red: not available
             self.hint.Wrap(width)
             self.hint.SetMinSize(self.hint.GetBestSize())
             self.best_button.Show(bool(line.choice and line.reason == "Your choice"))
