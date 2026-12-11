@@ -857,6 +857,18 @@ class SoukWindow(wx.Dialog):
         finally:
             self.Thaw()
         self.Layout()
+        self.right_side_changed()
+
+    def right_side_changed(self):
+        """Buttons that were removed leave pieces on screen unless the whole area is painted again."""
+        def repaint():
+            if self:
+                self.Layout()
+                self.RefreshRect(self.cards.GetParent().GetRect(), True)
+                self.Refresh(True)
+                self.Update()
+
+        wx.CallAfter(repaint)
 
     def _paint_chips(self, counts, total):
         self.chips.Clear(True)
@@ -865,7 +877,7 @@ class SoukWindow(wx.Dialog):
         for shop, count in [("", total)] + sorted(counts.items(), key=lambda item: -item[1]):
             chip = ui.button(self, "%s  %d" % (shop or "All shops", count), small=True,
                              style="chip_on" if shop == self.shop_filter else "chip")
-            chip.Bind(wx.EVT_BUTTON, lambda event, s=shop: self.filter_shop(s))
+            chip.Bind(wx.EVT_BUTTON, lambda event, s=shop: wx.CallAfter(self.filter_shop, s))
             self.chips.Add(chip, 0, wx.RIGHT | wx.BOTTOM, self.FromDIP(6))
 
     def _paint_cards(self, visible, line):

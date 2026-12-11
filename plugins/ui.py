@@ -321,15 +321,15 @@ class Stepper(wx.Panel):
         super().__init__(parent)
         self.SetBackgroundColour(PAGE)
         self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
-        self.minus = Pill(self, "", "minus", "One board less", style="flat", round_only=True)
-        self.plus = Pill(self, "", "plus", "One board more", style="flat", round_only=True)
+        self.minus = Pill(self, "", "minus", "One board less", style="flat", small=True, round_only=True)
+        self.plus = Pill(self, "", "plus", "One board more", style="flat", small=True, round_only=True)
         self.field = wx.TextCtrl(self, value=value, style=wx.TE_CENTRE | wx.BORDER_NONE,
                                  size=(self.FromDIP(14 + 9 * digits), -1))
         self.field.SetFont(font("sans", 12, bold=True))
         self.field.SetBackgroundColour(PAGE)
         self.field.SetMaxLength(digits)
         row = wx.BoxSizer(wx.HORIZONTAL)
-        gap = self.FromDIP(3)
+        gap = self.FromDIP(7)  # far enough in that the square corners of the buttons stay inside the pill
         row.Add(self.minus, 0, wx.ALL, gap)
         row.Add(self.field, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT | wx.RIGHT, self.FromDIP(4))
         row.Add(self.plus, 0, wx.ALL, gap)
