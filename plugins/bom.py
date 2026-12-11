@@ -49,6 +49,7 @@ class Line:
         self.choice = None
         self.reason = ""
         self.searched = False
+        self.custom = ""  # words the user typed to say what the part really is
         self.offers = []  # everything the shops returned, including what did not match
         self.donors = []  # modules that carry the part, found on request
 

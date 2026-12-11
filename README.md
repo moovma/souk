@@ -41,6 +41,10 @@ then in KiCad: **Plugin and Content Manager > Install from File...** (not tested
    what the shops returned but Souk did not match to your part, so you can choose any of them.
    **Best pick** forgets your choice and lets Souk pick again.
 
+   **Souk misread a part?** (A rotary encoder is drawn as a switch, for example.) Type what it
+   really is in the box under the title, such as `encodeur rotatif`, and press Enter. Souk searches
+   those words for that part only, picks the best match, and remembers it for the project.
+
    **A part is missing or out of stock?** Souk gives a hint when it knows where else the part
    exists, and **Find a module with it** searches the shops for modules that already carry it
    (for example, a 33 µH inductor is on LM2596 modules). A module comes with a warning: you must

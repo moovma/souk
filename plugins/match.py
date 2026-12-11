@@ -78,6 +78,8 @@ def is_bought(ref):
 
 def _kind(ref, value, footprint):
     head, low = prefix(ref), footprint.lower()
+    if "encoder" in (value + " " + footprint).lower():
+        return "encoder"
     if low.startswith("pinheader") or low.startswith("pinsocket"):
         return "header"
     if low.startswith("jst"):
@@ -236,6 +238,8 @@ def queries(part):
         return ["dip switch %d" % part.pins, "dip switch"]
     if part.kind == "switch":
         return ["bouton poussoir"]
+    if part.kind == "encoder":
+        return ["encodeur rotatif", "rotary encoder"]
     if part.kind == "inductor":
         return ["inductance %s" % part.value]
     if part.kind == "crystal":
@@ -354,12 +358,15 @@ def judge(part, name):
         if part.kind == "jst" and has("cable", "fil "):
             notes.append("comes with a cable")
 
-    elif part.kind in ("switch", "inductor", "crystal"):
+    elif part.kind in ("switch", "inductor", "crystal", "encoder"):
         word = {"switch": ("bouton", "switch", "poussoir"), "inductor": ("inductance", "self", "inductor"),
-                "crystal": ("quartz", "crystal", "oscillat")}[part.kind]
+                "crystal": ("quartz", "crystal", "oscillat"),
+                "encoder": ("encodeur", "encoder", "rotatif", "rotary")}[part.kind]
         if not has(*word):
             return reject()
-        if part.kind != "switch" and plain(part.value).replace(" ", "") not in title.replace(" ", ""):
+        if part.kind == "switch" and has("encodeur", "encoder", "rotatif", "rotary"):
+            return reject()
+        if part.kind in ("inductor", "crystal") and plain(part.value).replace(" ", "") not in title.replace(" ", ""):
             return reject()
         notes.append("check size and type")
 

@@ -146,6 +146,9 @@ def test_best_pick():
     chip = match.Part(["U1"], "TP4056", "SOIC-8_3.9x4.9mm")
     assert match.donors(chip)[0][0] == "module TP4056"
     assert not match.donors(match.Part(["J1"], "Conn", "Connector_PinHeader_2.54mm_1x04"))
+    encoder = match.Part(["SW2"], "Rotary_Encoder_Switch", "RotaryEncoder_Alps_EC11E")
+    assert encoder.kind == "encoder" and match.judge(encoder, "Encodeur rotatif EC11 20 pas")[0] == match.GOOD
+    assert match.judge(match.Part(["SW1"], "SW_Push", "Button_Switch_THT"), "Encodeur rotatif EC11")[0] is None
     assert places.chat_number("2B Trading") and places.chat_number("SELI")
 
 

@@ -332,6 +332,17 @@ class SoukWindow(wx.Dialog):
         box.Add(self.reason, 0, wx.TOP, self.FromDIP(4))
         self.hint = ui.text(self, "", 9, colour=ui.AMBER)
         box.Add(self.hint, 0, wx.TOP, self.FromDIP(4))
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        self.retarget = wx.TextCtrl(self, style=wx.TE_PROCESS_ENTER, size=(-1, self.FromDIP(30)))
+        self.retarget.SetFont(ui.font("sans", 10))
+        self.retarget.SetHint("Not what you meant? Say what this part is: rotary encoder EC11, LM2596 module...")
+        self.retarget_button = ui.button(self, "Search", "search", "Search the shops for these words, for this part only", small=True)
+        row.Add(self.retarget, 1, wx.ALIGN_CENTER_VERTICAL)
+        row.Add(self.retarget_button, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, self.FromDIP(6))
+        box.Add(row, 0, wx.EXPAND | wx.TOP, self.FromDIP(8))
+        self.retarget.Bind(wx.EVT_TEXT_ENTER, self.on_retarget)
+        self.retarget_button.Bind(wx.EVT_BUTTON, self.on_retarget)
+        self.retarget_row = row
         self.tools = wx.WrapSizer(wx.HORIZONTAL, 0)
         self.best_button = ui.button(self, "Best pick", "refresh", "Forget your choice and let Souk pick again", small=True)
         self.others_button = ui.button(self, "Show other products", "search", "Also list products that Souk did not match to this part", small=True)
@@ -443,7 +454,7 @@ class SoukWindow(wx.Dialog):
         for line in self.lines:
             if line.matches or line.offers:
                 searched = line.searched
-                matches = match.rank(line.part, line.offers, boards)
+                matches = self.rank_line(line, line.offers, boards)
                 line.set_matches(matches, saved.get(line.part.key, ""), boards, self.km)
                 line.searched = searched
         self.paint_parts()
@@ -462,6 +473,8 @@ class SoukWindow(wx.Dialog):
         """Called each time the toolbar button is clicked: read the board as it is now."""
         self.board = board
         self.lines = [bom.Line(part) for part in bom.read_parts(board)]
+        for line in self.lines:
+            line.custom = self.saved_choices().get("words|" + line.part.key, "")
         self.selected = None
         self.paint_parts()
         if self.lines:
@@ -482,7 +495,7 @@ class SoukWindow(wx.Dialog):
         self.done = set()
         for line in self.lines:
             line.searched = False
-        jobs = {line.part.key: match.queries(line.part) for line in self.lines}
+        jobs = {line.part.key: [line.custom] if line.custom else match.queries(line.part) for line in self.lines}
         self.progress.SetRange(len(jobs))
         self.progress.SetValue(0)
         self.progress.Show()
@@ -505,7 +518,7 @@ class SoukWindow(wx.Dialog):
         for number, line in enumerate(self.lines):
             if line.part.key != key:
                 continue
-            matches = match.rank(line.part, offers, boards)
+            matches = self.rank_line(line, offers, boards)
             line.set_matches(matches, self.saved_choices().get(key, ""), boards, self.km, offers)
             line.searched = finished
             if finished:
@@ -638,17 +651,74 @@ class SoukWindow(wx.Dialog):
                 unique.append(found)
         return unique
 
+    def rank_line(self, line, offers, boards):
+        """Normal matching, or, when the user said what the part is, their words decide."""
+        if line.custom:
+            wanted = match.plain(line.custom).split()
+            found = []
+            for offer in offers:
+                title = match.plain(offer.name)
+                ok = all(word in title for word in wanted)
+                found.append(match.Match(offer, match.GOOD if ok else match.CHECK,
+                                         "" if ok else "the title does not contain all your words", 1))
+            return sorted(found, key=lambda m: match.quality(m) + (m.cost(line.needed(boards)), m.offer.shop))
+        return match.rank(line.part, offers, boards)
+
+    def on_retarget(self, event=None):
+        """The user says what the part really is: search those words for this part only."""
+        line = self.selected
+        words = self.retarget.GetValue().strip()
+        if not line or not words:
+            return
+        line.custom = words
+        self.choices.setdefault(self.project(), {})["words|" + line.part.key] = words
+        self._save_choices()
+        line.offers, line.matches, line.donors, line.choice, line.searched = [], [], [], None, False
+        self.paint_part(self.lines.index(line))
+        self.shown = None
+        self.paint_offers()
+
+        def work():
+            found = self.searcher.search(words)
+            self.searcher.save()
+            wx.CallAfter(self._retarget_arrived, line, words, found)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _retarget_arrived(self, line, words, found):
+        if not self or line.custom != words:
+            return
+        boards = self.get_boards()
+        saved = self.saved_choices().get(line.part.key, "")
+        line.set_matches(self.rank_line(line, found, boards), saved, boards, self.km, found)
+        self.paint_part(self.lines.index(line))
+        self.paint_summary()
+        self.shown = None
+        self.paint_offers()
+
+    def _save_choices(self):
+        try:
+            search.save_json(self.choices_path, self.choices)
+        except OSError:
+            pass
+
     def best_pick(self):
         """Forget the user's choice for this part and pick again."""
         line = self.selected
         if not line:
             return
-        self.choices.get(self.project(), {}).pop(line.part.key, None)
-        try:
-            search.save_json(self.choices_path, self.choices)
-        except OSError:
-            pass
+        saved = self.choices.get(self.project(), {})
+        saved.pop(line.part.key, None)
+        saved.pop("words|" + line.part.key, None)
+        self._save_choices()
         line.donors = []
+        if line.custom:  # back to what Souk understood: search again with its own words
+            line.custom = ""
+            line.offers, line.matches, line.choice, line.searched = [], [], None, False
+            self.retarget.ChangeValue("")
+            self.paint_part(self.lines.index(line))
+            self.start_search()
+            return
         matches = match.rank(line.part, line.offers, self.get_boards())
         line.set_matches(matches, "", self.get_boards(), self.km)
         self.paint_part(self.lines.index(line))
@@ -724,7 +794,10 @@ class SoukWindow(wx.Dialog):
             self.hint.SetForegroundColour(ui.RED if weak else ui.AMBER)  # red: not available
             self.hint.Wrap(width)
             self.hint.SetMinSize(self.hint.GetBestSize())
-            self.best_button.Show(bool(line.choice and line.reason == "Your choice"))
+            self.retarget_row.ShowItems(True)
+            if self.retarget.GetValue() != line.custom and not self.retarget.HasFocus():
+                self.retarget.ChangeValue(line.custom)
+            self.best_button.Show(bool(line.custom or (line.choice and line.reason == "Your choice")))
             self.others_button.SetLabel("Hide other products" if self.show_others else "Show other products")
             self.others_button.Show(bool(line.offers))
             self.donor_button.Show(bool(ideas))
@@ -738,7 +811,9 @@ class SoukWindow(wx.Dialog):
             self.reason.SetLabel("")
             for widget in (self.best_button, self.others_button, self.donor_button):
                 widget.Show(False)
+            self.retarget_row.ShowItems(False)
             self.hint.SetLabel("")
+        wx.CallAfter(self.Layout)
         counts = {}
         for found in offers:
             counts[found.offer.shop] = counts.get(found.offer.shop, 0) + 1
