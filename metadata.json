@@ -1,0 +1,25 @@
+{
+  "$schema": "https://go.kicad.org/pcm/schemas/v1",
+  "name": "Souk by Moovma",
+  "description": "Tunisian parts, prices and a priced BOM for your board",
+  "description_full": "Reads the parts of your board, searches Tunisian electronics shops, shows who sells what at which price with photos and links, and exports a priced BOM. Made by Moovma.",
+  "identifier": "tn.moovma.souk",
+  "type": "plugin",
+  "author": {
+    "name": "Moovma",
+    "contact": {
+      "web": "https://www.moovma.tn"
+    }
+  },
+  "license": "open-source",
+  "resources": {
+    "homepage": "https://www.moovma.tn"
+  },
+  "versions": [
+    {
+      "version": "1.0.0",
+      "status": "testing",
+      "kicad_version": "9.0"
+    }
+  ]
+}

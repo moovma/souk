@@ -1,0 +1,30 @@
+# Publishes the installer and the plugin zip behind the download links in the README.
+# Change "version" in metadata.json and push to make a new release.
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 build_package.py
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(python3 -c "import json; print(json.load(open('metadata.json'))['versions'][0]['version'])")"
+          sed 's/\r$//; s/$/\r/' Install-Souk.cmd > dist/Install-Souk.cmd
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/souk.zip dist/Install-Souk.cmd --clobber
+          else
+            gh release create "$tag" dist/souk.zip dist/Install-Souk.cmd \
+              --target "$GITHUB_SHA" --title "Souk $tag" --notes "Download Install-Souk.cmd and double-click it."
+          fi
