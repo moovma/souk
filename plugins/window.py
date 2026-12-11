@@ -210,7 +210,6 @@ class SoukWindow(wx.Dialog):
         self.SetIcon(wx.Icon(os.path.join(HERE, "icon.png"), wx.BITMAP_TYPE_PNG))
 
         root = wx.BoxSizer(wx.VERTICAL)
-        root.Add(self._banner(), 0, wx.EXPAND)
         root.Add(self._header(), 0, wx.EXPAND)
         root.Add(self._toolbar(), 0, wx.EXPAND)
         root.Add(self._line(), 0, wx.EXPAND)
@@ -234,29 +233,6 @@ class SoukWindow(wx.Dialog):
         line = ui.panel(self, ui.LINE)
         line.SetMinSize((1, -1) if vertical else (-1, 1))
         return line
-
-    def _banner(self):
-        """A band about Elyssa, Moovma's own dev board."""
-        strip = ui.panel(self, ui.ACID)
-        row = wx.BoxSizer(wx.HORIZONTAL)
-        image = wx.Image(os.path.join(HERE, "elyssa.png"), wx.BITMAP_TYPE_PNG)
-        height = self.FromDIP(74)
-        image.Rescale(int(image.GetWidth() * height / float(image.GetHeight())), height, wx.IMAGE_QUALITY_HIGH)
-        board = wx.StaticBitmap(strip, bitmap=wx.Bitmap(image))
-        row.Add(board, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT | wx.TOP | wx.BOTTOM, self.FromDIP(16))
-        words = wx.BoxSizer(wx.VERTICAL)
-        words.Add(ui.text(strip, "Meet Elyssa", 24, colour=ui.BLACK, kind="serif"))
-        words.Add(ui.text(strip, "The first Tunisian dev board. ESP32-S3, designed in Tunisia by Moovma.", 10, colour=ui.BLACK),
-                  0, wx.TOP, self.FromDIP(2))
-        row.Add(words, 1, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, self.FromDIP(20))
-        link = ui.button(strip, "Pre-order Elyssa", "open", "Elyssa on www.moovma.tn", style="dark")
-        row.Add(link, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, self.FromDIP(20))
-        strip.SetSizer(row)
-        link.Bind(wx.EVT_BUTTON, lambda event: webbrowser.open(ELYSSA_URL))
-        for widget in [strip, board] + [item.GetWindow() for item in words.GetChildren() if item.GetWindow()]:
-            widget.SetCursor(wx.Cursor(wx.CURSOR_HAND))
-            widget.Bind(wx.EVT_LEFT_UP, lambda event: webbrowser.open(ELYSSA_URL))
-        return strip
 
     def _header(self):
         header = ui.panel(self, ui.BLACK)
@@ -284,8 +260,32 @@ class SoukWindow(wx.Dialog):
         logo.SetToolTip("www.moovma.tn")
         logo.Bind(wx.EVT_LEFT_UP, lambda event: webbrowser.open(SITE_URL))
         row.Add(logo, 0, wx.ALIGN_CENTER_VERTICAL | wx.ALL, self.FromDIP(12))
+        row.Add(self._elyssa(header), 0, wx.EXPAND | wx.LEFT, self.FromDIP(8))
         header.SetSizer(row)
         return header
+
+    def _elyssa(self, parent):
+        """A block about Elyssa, Moovma's own dev board, at the end of the header."""
+        block = ui.panel(parent, ui.ACID)
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        image = wx.Image(os.path.join(HERE, "elyssa.png"), wx.BITMAP_TYPE_PNG)
+        height = self.FromDIP(84)
+        image.Rescale(int(image.GetWidth() * height / float(image.GetHeight())), height, wx.IMAGE_QUALITY_HIGH)
+        board = wx.StaticBitmap(block, bitmap=wx.Bitmap(image))
+        row.Add(board, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT | wx.TOP | wx.BOTTOM, self.FromDIP(14))
+        words = wx.BoxSizer(wx.VERTICAL)
+        words.Add(ui.text(block, "Meet Elyssa", 17, colour=ui.BLACK, kind="serif"))
+        words.Add(ui.text(block, "The first Tunisian dev board.\nESP32-S3, designed in Tunisia.", 9, colour=ui.BLACK),
+                  0, wx.TOP, self.FromDIP(2))
+        link = ui.button(block, "Pre-order", "open", "Elyssa on www.moovma.tn", style="dark", small=True)
+        words.Add(link, 0, wx.TOP, self.FromDIP(8))
+        row.Add(words, 0, wx.ALIGN_CENTER_VERTICAL | wx.ALL, self.FromDIP(16))
+        block.SetSizer(row)
+        link.Bind(wx.EVT_BUTTON, lambda event: webbrowser.open(ELYSSA_URL))
+        for widget in [block, board] + [item.GetWindow() for item in words.GetChildren() if item.GetWindow() and item.GetWindow() is not link]:
+            widget.SetCursor(wx.Cursor(wx.CURSOR_HAND))
+            widget.Bind(wx.EVT_LEFT_UP, lambda event: webbrowser.open(ELYSSA_URL))
+        return block
 
     def _toolbar(self):
         bar = ui.panel(self)
