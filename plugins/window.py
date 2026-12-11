@@ -14,6 +14,7 @@ from . import bom, match, pdf, places, search, shops, ui
 TITLE = "Souk by Moovma"
 HERE = os.path.dirname(os.path.abspath(__file__))
 SITE_URL = "https://www.moovma.tn"
+ELYSSA_URL = "https://www.moovma.tn/elyssa"
 THUMB = 40
 PHOTO = 76
 MAX_BOARDS = 10000
@@ -209,6 +210,7 @@ class SoukWindow(wx.Dialog):
         self.SetIcon(wx.Icon(os.path.join(HERE, "icon.png"), wx.BITMAP_TYPE_PNG))
 
         root = wx.BoxSizer(wx.VERTICAL)
+        root.Add(self._banner(), 0, wx.EXPAND)
         root.Add(self._header(), 0, wx.EXPAND)
         root.Add(self._toolbar(), 0, wx.EXPAND)
         root.Add(self._line(), 0, wx.EXPAND)
@@ -232,6 +234,26 @@ class SoukWindow(wx.Dialog):
         line = ui.panel(self, ui.LINE)
         line.SetMinSize((1, -1) if vertical else (-1, 1))
         return line
+
+    def _banner(self):
+        """A thin strip that tells about Elyssa, Moovma's own dev board."""
+        strip = ui.panel(self, ui.ACID)
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        name = ui.text(strip, "Elyssa", 11, colour=ui.BLACK, kind="serif")
+        words = ui.text(strip, "The first Tunisian dev board. ESP32-S3, designed in Tunisia by Moovma.", 9, colour=ui.BLACK)
+        link = ui.text(strip, "PRE-ORDER  >", 8, True, ui.BLACK, "mono")
+        row.Add(name, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, self.FromDIP(16))
+        row.Add(words, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, self.FromDIP(12))
+        row.AddStretchSpacer()
+        row.Add(link, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, self.FromDIP(16))
+        outer = wx.BoxSizer(wx.VERTICAL)
+        outer.Add(row, 0, wx.EXPAND | wx.TOP | wx.BOTTOM, self.FromDIP(6))
+        strip.SetSizer(outer)
+        for widget in (strip, name, words, link):
+            widget.SetCursor(wx.Cursor(wx.CURSOR_HAND))
+            widget.SetToolTip("Elyssa on www.moovma.tn")
+            widget.Bind(wx.EVT_LEFT_UP, lambda event: webbrowser.open(ELYSSA_URL))
+        return strip
 
     def _header(self):
         header = ui.panel(self, ui.BLACK)
