@@ -236,22 +236,25 @@ class SoukWindow(wx.Dialog):
         return line
 
     def _banner(self):
-        """A thin strip that tells about Elyssa, Moovma's own dev board."""
+        """A band about Elyssa, Moovma's own dev board."""
         strip = ui.panel(self, ui.ACID)
         row = wx.BoxSizer(wx.HORIZONTAL)
-        name = ui.text(strip, "Elyssa", 11, colour=ui.BLACK, kind="serif")
-        words = ui.text(strip, "The first Tunisian dev board. ESP32-S3, designed in Tunisia by Moovma.", 9, colour=ui.BLACK)
-        link = ui.text(strip, "PRE-ORDER  >", 8, True, ui.BLACK, "mono")
-        row.Add(name, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, self.FromDIP(16))
-        row.Add(words, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, self.FromDIP(12))
-        row.AddStretchSpacer()
-        row.Add(link, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, self.FromDIP(16))
-        outer = wx.BoxSizer(wx.VERTICAL)
-        outer.Add(row, 0, wx.EXPAND | wx.TOP | wx.BOTTOM, self.FromDIP(6))
-        strip.SetSizer(outer)
-        for widget in (strip, name, words, link):
+        image = wx.Image(os.path.join(HERE, "elyssa.png"), wx.BITMAP_TYPE_PNG)
+        height = self.FromDIP(74)
+        image.Rescale(int(image.GetWidth() * height / float(image.GetHeight())), height, wx.IMAGE_QUALITY_HIGH)
+        board = wx.StaticBitmap(strip, bitmap=wx.Bitmap(image))
+        row.Add(board, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT | wx.TOP | wx.BOTTOM, self.FromDIP(16))
+        words = wx.BoxSizer(wx.VERTICAL)
+        words.Add(ui.text(strip, "Meet Elyssa", 24, colour=ui.BLACK, kind="serif"))
+        words.Add(ui.text(strip, "The first Tunisian dev board. ESP32-S3, designed in Tunisia by Moovma.", 10, colour=ui.BLACK),
+                  0, wx.TOP, self.FromDIP(2))
+        row.Add(words, 1, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, self.FromDIP(20))
+        link = ui.button(strip, "Pre-order Elyssa", "open", "Elyssa on www.moovma.tn", style="dark")
+        row.Add(link, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, self.FromDIP(20))
+        strip.SetSizer(row)
+        link.Bind(wx.EVT_BUTTON, lambda event: webbrowser.open(ELYSSA_URL))
+        for widget in [strip, board] + [item.GetWindow() for item in words.GetChildren() if item.GetWindow()]:
             widget.SetCursor(wx.Cursor(wx.CURSOR_HAND))
-            widget.SetToolTip("Elyssa on www.moovma.tn")
             widget.Bind(wx.EVT_LEFT_UP, lambda event: webbrowser.open(ELYSSA_URL))
         return strip
 

@@ -7,7 +7,7 @@ priced BOM and one PDF order list per shop.
 
 > **Elyssa**, our own dev board: the first Tunisian dev board, ESP32-S3, designed in Tunisia by
 > Moovma. [Discover it and pre-order at www.moovma.tn/elyssa](https://www.moovma.tn/elyssa).
-> The plugin shows a small banner about it at the top of its window.
+> The plugin shows a banner with its photo at the top of the window.
 
 ## [⬇ Download the installer (Windows)](https://github.com/moovma/souk/releases/latest/download/Install-Souk.cmd)
 
