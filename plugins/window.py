@@ -260,7 +260,8 @@ class SoukWindow(wx.Dialog):
         logo.SetToolTip("www.moovma.tn")
         logo.Bind(wx.EVT_LEFT_UP, lambda event: webbrowser.open(SITE_URL))
         row.Add(logo, 0, wx.ALIGN_CENTER_VERTICAL | wx.ALL, self.FromDIP(12))
-        row.Add(self._elyssa(header), 0, wx.EXPAND | wx.LEFT, self.FromDIP(8))
+        row.Add(ui.Fade(header), 0, wx.EXPAND)
+        row.Add(self._elyssa(header), 0, wx.EXPAND)
         header.SetSizer(row)
         return header
 

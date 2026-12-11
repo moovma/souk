@@ -256,6 +256,59 @@ def button(parent, label, icon_name=None, tip="", primary=False, style=None, sma
     return Pill(parent, label, icon_name, tip, style or ("primary" if primary else "outline"), small, round_only=not label)
 
 
+class Fade(wx.Control):
+    """Black turning into acid green through a field of curvy tiles: solid shapes first, thin outlines last."""
+
+    def __init__(self, parent, width=260, tile=13):
+        super().__init__(parent, style=wx.BORDER_NONE)
+        self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
+        self.tile = tile
+        self.SetMinSize((self.FromDIP(width), -1))
+        self.Bind(wx.EVT_PAINT, self.on_paint)
+        self.Bind(wx.EVT_SIZE, lambda event: (self.Refresh(), event.Skip()))
+
+    def on_paint(self, event):
+        import random
+
+        dc = wx.AutoBufferedPaintDC(self)
+        width, height = self.GetClientSize()
+        dc.SetBackground(wx.Brush(ACID))
+        dc.Clear()
+        gc = wx.GraphicsContext.Create(dc)
+        size = float(self.FromDIP(self.tile))
+        columns, rows = int(math.ceil(width / size)) + 1, int(math.ceil(height / size)) + 1
+        random.seed(7)
+        fade = gc.CreateLinearGradientBrush(0, 0, width * 0.85, 0, wx.Colour(0, 0, 0, 255), wx.Colour(0, 0, 0, 0))
+        gc.SetBrush(fade)
+        gc.SetPen(wx.TRANSPARENT_PEN)
+        gc.DrawRectangle(0, 0, width, height)
+        half = size / 2.0
+        thickest = size * 0.62
+        pens = {}
+        for column in range(columns):
+            # the stroke thins smoothly from left to right: solid shapes, then lines, then hair lines
+            amount = max(0.0, 1.0 - (column + 0.5) / (columns - 1.0)) ** 1.6
+            weight = max(1.0, thickest * amount)
+            pen = pens.get(round(weight, 1))
+            if pen is None:
+                pen = pens[round(weight, 1)] = wx.Pen(BLACK, int(round(weight)) if weight >= 2 else 1)
+                pen.SetCap(wx.CAP_ROUND)
+            gc.SetPen(pen)
+            for row in range(rows):
+                flip = random.random() < 0.5
+                x, y = column * size, row * size
+                path = gc.CreatePath()
+                if not flip:
+                    path.AddArc(x, y, half, 0, math.pi / 2, True)
+                    path.MoveToPoint(x + size / 2.0, y + size)
+                    path.AddArc(x + size, y + size, half, math.pi, 1.5 * math.pi, True)
+                else:
+                    path.AddArc(x + size, y, half, math.pi / 2, math.pi, True)
+                    path.MoveToPoint(x, y + size / 2.0)
+                    path.AddArc(x, y + size, half, 1.5 * math.pi, 2 * math.pi, True)
+                gc.StrokePath(path)
+
+
 class Badge(wx.Control):
     """A small coloured label: IN STOCK, OUT OF STOCK..."""
 
