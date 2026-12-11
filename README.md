@@ -21,33 +21,32 @@ then in KiCad: **Plugin and Content Manager > Install from File...** (not tested
 
 ## How to use it
 
-1. **Open your board and click Souk.** The search starts by itself. The first prices show up in a
-   few seconds; a board with 25 different parts takes about a minute the first time. Prices are
-   then remembered for 12 hours (**Refresh** asks again).
-2. **Say where you are** ("You are in", at the top). Souk remembers it.
-3. **Read the list.** For each part Souk makes a **best pick**:
-   - first **the right part** (value, package, voltage... read from the product title),
-   - then **the lowest price**,
-   - and when a closer shop costs only a little more (up to 15 %, or 0.5 TND), **the closest shop**.
+1. **Open your board and click Souk.** The search starts by itself and prices appear part by part,
+   most of them within a few seconds. Prices are remembered for 12 hours (**Refresh** asks again).
+2. **Read the list.** For each part Souk makes a **best pick**:
+   - first **in stock** (then "ask the shop", then out of stock),
+   - then **the right part** (value, package, voltage... read from the product title),
+   - then **the lowest price**.
+3. **Nearest shop (optional).** Switch **Nearest shop** on and choose where you are: Mateur, or one
+   of the 24 governorates. A closer shop then wins when it costs only a little more (up to 15 %, or
+   0.5 TND). Switched off, distance is ignored.
+4. **Click a part.** Every offer is shown as a card: photo, shop, city, distance, a coloured stock
+   label, price and what you would pay. On each card:
+   - **Page** (or a click on the photo or the name) opens the product on the shop's website,
+   - **WhatsApp** opens a chat with the shop, with the product already written in the message
+     (Souilah Electronique has a landline only: the button copies its number),
+   - **Use** puts that product in your BOM; Souk remembers it for that project.
 
-   The green line on the right says why it was picked.
-
-   | Colour | Meaning |
-   |---|---|
-   | Black | The product title matches your part. |
-   | Orange | Check something: the reason is written under the price. |
-   | Red | Nothing picked: not found, or only modules (you decide). |
-
-4. **Click a part** to see every offer with photos, the shop's city and distance. The parts light
-   up on your board. **Double-click** (or click the photo, or **Product page**) to open the product
-   on the shop's website. **Use this one** changes the pick; Souk remembers it for that project.
+   The chips above the cards show **All shops** or one shop at a time. The parts also light up
+   on your board.
 5. **Set "Boards"** (type it, or use − and +). Quantities, packs and totals follow.
-6. **Export BOM + order lists.** A `<project>-souk` folder appears next to your project:
+6. **Export BOM + PDF.** A `<project>-souk` folder opens next to your project:
    - `<project>-bom.csv` for Excel: references, quantity, part number, shop, price, total, link.
-   - `<project>-bom.html`: the BOM with photos, the total, and a card for each shop.
-   - `<project>-order-<shop>.html`: **one order list per shop**, with the Moovma logo, to send or
-     print. **Copy as a message** puts it in your clipboard for Messenger, WhatsApp or an e-mail;
-     **Print or save as PDF** makes a sheet to hand over at the counter.
+   - `<project>-bom.html`: the BOM with photos, the total, and a link to each shop's order list.
+   - `<project>-order-<shop>.pdf`: **one PDF per shop** with the Moovma logo, the parts bought
+     there, quantities and prices, to send or print. Made with Edge or Chrome, already on most
+     computers; without them you get the same list as a web page.
+   - `<project>-order-<shop>.html`: the same list with **Send on WhatsApp** and **Copy as a message**.
 
 ![Souk window](docs/souk-window.png)
 
@@ -55,23 +54,34 @@ then in KiCad: **Plugin and Content Manager > Install from File...** (not tested
 
 ![The exported BOM](docs/bom-report.png)
 
-The **search box** at the top looks up any part, even one that is not on your board.
+The **search box** at the top looks up any part, even one that is not on your board. Results show
+up shop by shop as they arrive.
 
 ![Searching any part](docs/search.png)
 
 ## Shops
 
-| Shop | Showroom | In the plugin |
-|---|---|---|
-| [CoThings](https://cothings.net) | Le Bardo, Tunis | prices, photos, stock |
-| [Souilah Electronique](https://souilah-electronique.tn) | Tunis | prices, photos, stock |
-| [Tuni Smart Innovation](https://tuni-smart-innovation.com) | Ariana | prices, photos, stock |
-| [Didactico](https://didactico.tn) | Sfax | prices, photos, stock |
-| [Electronic Shop](https://es-online.tn) | Sfax | prices, photos (stock not shown) |
-| 2B Trading, SELI | a button opens their search in your browser |
+| Shop | Showroom | Contact in the plugin | Prices |
+|---|---|---|---|
+| [CoThings](https://cothings.net) | Le Bardo, Tunis | WhatsApp to their mobile, 29 750 003 | prices, photos, stock |
+| [Souilah Electronique](https://souilah-electronique.tn) | Tunis | landline 71 259 856 | prices, photos, stock |
+| [Tuni Smart Innovation](https://tuni-smart-innovation.com) | Ariana | WhatsApp 51 954 443 | prices, photos, stock |
+| [Didactico](https://didactico.tn) | Sfax | WhatsApp to their order mobile, 54 776 776 | prices, photos, stock |
+| [Electronic Shop](https://es-online.tn) | Sfax | WhatsApp 94 175 000 | prices, photos (stock not shown) |
+| 2B Trading, SELI | | | a button opens their search in your browser |
+
+Numbers are the ones written on each shop's website. Tuni Smart Innovation and Electronic Shop give
+them as WhatsApp numbers; for CoThings and Didactico it is their shop mobile.
 
 All prices are in Tunisian dinars, **without delivery**. Distances are straight lines from the
-centre of your governorate to the showroom written on the shop's website.
+centre of your city to the showroom written on the shop's website.
+
+### Speed
+
+Searches to all shops run at the same time, with connections kept open. Didactico refuses many
+quick searches, so Souk downloads its catalogue once a day (about a minute the first time) and
+then searches it instantly. Electronic Shop is asked at a steady pace for the same reason, so its
+prices can arrive last.
 
 ## Before you order
 
@@ -104,3 +114,9 @@ Tests, with KiCad's Python: `python tests/test_souk.py` (add `--online` to ask t
 
 Made by [Moovma](https://www.moovma.tn), proudly Tunisian. Souk is not affiliated with KiCad or
 with the shops; names, prices and product photos belong to them.
+
+## Fonts
+
+The window uses DM Serif Display, Manrope and DM Mono, the fonts of www.moovma.tn, shipped in
+[plugins/fonts](plugins/fonts) under the SIL Open Font License ([OFL.txt](plugins/fonts/OFL.txt)).
+

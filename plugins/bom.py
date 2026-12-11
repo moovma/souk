@@ -171,7 +171,9 @@ a{color:#000}.missing td{color:#c2251a}
 text-transform:uppercase;letter-spacing:.05em;background:#fff;cursor:pointer;text-decoration:none;color:#000;margin-right:8px}
 .pill.acid{background:#ccff00}.fill{border-bottom:1px solid #000;display:inline-block;min-width:240px}
 footer{border-top:1px solid #dedede;margin-top:32px;padding-top:16px}
-@media print{.noprint{display:none}.band{-webkit-print-color-adjust:exact;print-color-adjust:exact}main{padding:16px 0}}
+@page{size:A4;margin:12mm}
+@media print{.noprint{display:none}.band{-webkit-print-color-adjust:exact;print-color-adjust:exact;padding:18px 24px}main{padding:16px 0;max-width:none}tr{break-inside:avoid}img.p{width:44px;height:44px}}
+.pill.wa{background:#1da851;border-color:#1da851;color:#fff}
 """
 
 
@@ -234,13 +236,15 @@ def write_order(path, project, shop, items):
     from . import places
 
     where = places.city(shop)
+    contact = places.phone(shop)
+    chat = places.whatsapp_link(shop, "\n".join(text))
     page = """<!doctype html><html lang="fr"><meta charset="utf-8"><title>Commande %(shop)s</title><style>%(style)s</style>
 %(band)s<main>
 <div class="label">01 &nbsp; Bon de commande / Order list</div>
 <h2>%(shop)s%(where)s</h2>
-<p class="label">%(date)s &middot; projet %(project)s</p>
-<p class="noprint"><button class="pill acid" onclick="print()">Print or save as PDF</button>
-<button class="pill" id="copy">Copy as a message</button> <span id="done" class="label"></span></p>
+<p class="label">%(date)s &middot; projet %(project)s%(contact)s</p>
+<p class="noprint">%(chat)s<button class="pill" id="copy">Copy as a message</button>
+<button class="pill" onclick="print()">Print</button> <span id="done" class="label"></span></p>
 <p>Nom : <span class="fill"></span> &nbsp; T&eacute;l&eacute;phone : <span class="fill"></span></p>
 <table><tr><th>#</th><th></th><th>Produit</th><th class="n">Qt&eacute;</th><th class="n">Prix TND</th><th class="n">Total TND</th></tr>
 %(rows)s</table>
@@ -256,7 +260,9 @@ document.getElementById("copy").onclick = function () {
 </script>""" % {
         "style": STYLE, "band": _band("Commande <em>%s</em>" % e(shop), "Souk &middot; order list"),
         "shop": e(shop), "where": e(" (%s)" % where) if where else "", "date": time.strftime("%d/%m/%Y"),
-        "project": e(project), "rows": "".join(rows_html), "total": total, "text": e("\n".join(text)), "footer": FOOTER,
+        "project": e(project), "rows": "".join(rows_html),
+        "contact": " &middot; t&eacute;l. %s" % e(contact) if contact else "",
+        "chat": '<a class="pill wa" href="%s">Send on WhatsApp</a>' % e(chat) if chat else "", "total": total, "text": e("\n".join(text)), "footer": FOOTER,
     }
     with open(path, "w", encoding="utf-8") as f:
         f.write(page)
@@ -319,20 +325,24 @@ prices change: check on the shop before ordering</p>
     return path
 
 
-def export(project_file, lines, boards):
-    """Write the BOM (CSV + page) and one order list per shop in <project>-souk next to the project."""
+def export(project_file, lines, boards, pdf_links=False):
+    """Write the BOM (CSV + page) and one order list per shop in <project>-souk next to the project.
+
+    Returns (csv, page, {order list page: its PDF path}). pdf_links: the BOM page links to the PDFs.
+    """
     if not project_file:
         raise RuntimeError("Save your board first (Ctrl+S).")
     project = os.path.splitext(os.path.basename(project_file))[0]
     folder = os.path.join(os.path.dirname(os.path.abspath(project_file)), project + "-souk")
     os.makedirs(folder, exist_ok=True)
     for old in os.listdir(folder):  # order lists of shops no longer used
-        if old.startswith(project + "-order-") and old.endswith(".html"):
+        if old.startswith(project + "-order-") and old.endswith((".html", ".pdf")):
             os.remove(os.path.join(folder, old))
-    sheets = {}
+    sheets, links = {}, {}
     for shop, items in orders(lines, boards).items():
-        sheets[shop] = order_name(project, shop)
-        write_order(os.path.join(folder, sheets[shop]), project, shop, items)
+        name = order_name(project, shop)
+        page = write_order(os.path.join(folder, name), project, shop, items)
+        sheets[page] = page[:-5] + ".pdf"
+        links[shop] = name[:-5] + ".pdf" if pdf_links else name
     base = os.path.join(folder, project + "-bom")
-    return write_csv(base + ".csv", lines, boards), write_html(base + ".html", project, lines, boards, sheets), \
-        [os.path.join(folder, name) for name in sheets.values()]
+    return write_csv(base + ".csv", lines, boards), write_html(base + ".html", project, lines, boards, links), sheets

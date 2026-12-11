@@ -9,7 +9,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from . import shops
 
-MAX_AGE = 12 * 3600
+MAX_AGE = 12 * 3600  # older prices are asked again
+KEEP = 7 * 24 * 3600  # but shown at once while the new ones arrive
 GIVE_UP = 5  # failures in a row before a shop is left out until the next search
 
 
@@ -68,7 +69,8 @@ class Searcher:
             return []
         for attempt in range(3):
             try:
-                time.sleep(getattr(shop, "pause", 0))
+                if hasattr(shop, "wait_turn"):
+                    shop.wait_turn()
                 offers = [offer for offer in shop.search(query) if offer.price > 0 and offer.url]
                 break
             except shops.Busy as busy:
@@ -82,6 +84,16 @@ class Searcher:
         self.failures[shop.name] = 0
         with self.lock:
             self.cache[key] = {"time": time.time(), "offers": [offer.to_dict() for offer in offers]}
+        return offers
+
+    def remembered(self, query):
+        """Offers saved for these words, however old: shown first, replaced when fresh ones arrive."""
+        offers = []
+        with self.lock:
+            for shop in self.shops:
+                saved = self.cache.get("%s|%s" % (shop.name, query.lower()))
+                if saved:
+                    offers += [shops.Offer(**offer) for offer in saved["offers"]]
         return offers
 
     def search(self, query, on_shop=None):
@@ -101,10 +113,20 @@ class Searcher:
         on_update(key, offers, finished) is called each time a shop answers, so the first
         prices show up at once.
         """
+        if on_update:
+            for key, queries in jobs.items():
+                old = [offer for query in queries for offer in self.remembered(query)]
+                if old:
+                    on_update(key, old, False)
         asked = {}  # parts that need the same words share one request
         owners = {}
-        for key, queries in jobs.items():
-            for query in queries:
+        rounds = max((len(queries) for queries in jobs.values()), default=0)
+        # every part's main words go first, the extra words after: all parts get a price early
+        for number in range(rounds):
+            for key, queries in jobs.items():
+                if number >= len(queries):
+                    continue
+                query = queries[number]
                 for shop in self.shops:
                     future = asked.get((shop.name, query.lower()))
                     if future is None:
@@ -134,7 +156,7 @@ class Searcher:
     def save(self):
         now = time.time()
         with self.lock:
-            self.cache = {k: v for k, v in self.cache.items() if now - v["time"] < MAX_AGE}
+            self.cache = {k: v for k, v in self.cache.items() if now - v["time"] < KEEP}
             try:
                 save_json(self.cache_path, self.cache)
             except OSError:

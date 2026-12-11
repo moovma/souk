@@ -94,7 +94,7 @@ def test_search_and_export():
     missing = bom.Line(match.Part(["U9"], "XYZ123", "SOIC-8"))
     csv_path, page, sheets = bom.export(os.path.join(folder, "demo.kicad_pcb"), [line, missing], 3)
     assert os.path.basename(os.path.dirname(csv_path)) == "demo-souk" and len(sheets) == 1
-    with open(sheets[0], encoding="utf-8") as f:
+    with open(list(sheets)[0], encoding="utf-8") as f:
         sheet = f.read()
     assert "6 x =Module driver A4988" in sheet and "data:image/png;base64," in sheet  # message text and logo
     with open(csv_path, encoding="utf-8-sig") as f:
@@ -121,6 +121,18 @@ def test_best_pick():
     line.set_matches(match.rank(part, far), km=lambda shop: places.km("Tunis", shop))
     assert line.choice.offer.shop == "Didactico"  # far cheaper wins over close
     assert places.where("Tunis", "CoThings") == "Le Bardo, Tunis, nearby"
+    # in stock wins over cheaper and closer
+    stock = [shops.Offer("Didactico", "IRF9540 Mosfet", 1.0, "https://a", stock=False),
+             shops.Offer("CoThings", "IRF9540 Mosfet", 1.2, "https://b", stock=None),
+             shops.Offer("Electronic Shop", "IRF9540 Mosfet", 3.0, "https://c", stock=True)]
+    line.set_matches(match.rank(part, stock), km=lambda shop: places.km("Tunis", shop))
+    assert line.choice.offer.shop == "Electronic Shop"
+    assert places.places()[0] == places.MATEUR and len(places.places()) == 25
+    assert places.km("", "CoThings") is None  # location switched off
+    found = match.sort_search("esp32 c6", [match.Match(o, match.GOOD, "", 1) for o in (
+        shops.Offer("A", "ESP8266 NodeMcu", 15.0, "https://x", stock=True),
+        shops.Offer("B", "Carte ESP32-C6 DevKit", 49.0, "https://y", stock=None))])
+    assert found[0].offer.shop == "B"  # what you asked for comes before stock
 
 
 def test_online():

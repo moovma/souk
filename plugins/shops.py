@@ -9,13 +9,14 @@ import html
 import http.client
 import json
 import re
+import socket
 import threading
 import time
 import urllib.parse
 import urllib.request
 
 USER_AGENT = "Mozilla/5.0 (compatible; kicad-parts-search/1.0)"
-TIMEOUT = 12
+TIMEOUT = 8  # seconds; a shop slower than that is skipped for this word
 
 
 class Busy(IOError):
@@ -45,6 +46,34 @@ class Offer:
 
 
 _connections = threading.local()
+_addresses = {}
+_address_locks = {}
+_locks_lock = threading.Lock()
+
+
+def _address(host):
+    """Look a name up once per session: on some connections each lookup of a .tn name takes seconds."""
+    with _locks_lock:
+        lock = _address_locks.setdefault(host, threading.Lock())
+    with lock:  # one lookup per shop at a time; shops never wait for each other
+        if host not in _addresses:
+            for attempt in range(3):
+                try:
+                    _addresses[host] = socket.getaddrinfo(host, 443, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
+                    break
+                except OSError:
+                    if attempt == 2:
+                        raise
+                    time.sleep(0.3)
+        return _addresses[host]
+
+
+class _Https(http.client.HTTPSConnection):
+    """HTTPS to a known address, still checking the certificate of the real name."""
+
+    def connect(self):
+        self.sock = socket.create_connection((_address(self.host), self.port), self.timeout)
+        self.sock = self._context.wrap_socket(self.sock, server_hostname=self.host)
 
 
 def _open(scheme, host):
@@ -52,7 +81,7 @@ def _open(scheme, host):
     pool = _connections.__dict__.setdefault("pool", {})
     connection = pool.get((scheme, host))
     if connection is None:
-        kind = http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
+        kind = _Https if scheme == "https" else http.client.HTTPConnection
         connection = pool[(scheme, host)] = kind(host, timeout=TIMEOUT)
     return connection
 
@@ -63,7 +92,7 @@ def _drop(scheme, host):
         connection.close()
 
 
-def fetch(url, headers=None, attempts=5):
+def fetch(url, headers=None, attempts=3, deadline=12):
     """GET with a short retry: some Tunisian domain names answer only on the second try."""
     all_headers = {"User-Agent": USER_AGENT, "Accept-Language": "fr,en;q=0.8", "Accept-Encoding": "gzip"}
     all_headers.update(headers or {})
@@ -73,6 +102,7 @@ def fetch(url, headers=None, attempts=5):
         with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
             return _unzip(response.read(), response.headers.get("Content-Encoding"))
     redirects, failures = 0, 0
+    start = time.time()
     while True:
         parts = urllib.parse.urlsplit(url)
         try:
@@ -83,7 +113,7 @@ def fetch(url, headers=None, attempts=5):
         except (OSError, http.client.HTTPException):
             _drop(parts.scheme, parts.netloc)
             failures += 1
-            if failures >= attempts:
+            if failures >= attempts or time.time() - start > deadline:
                 raise
             time.sleep(0.5 * failures)
             continue
@@ -114,11 +144,25 @@ def quote(query):
 
 
 class Shop:
-    def __init__(self, name, base, parallel=4, pause=0.0):
+    def __init__(self, name, base, parallel=4, per_10s=0):
         self.name = name
         self.base = base
         self.parallel = parallel  # requests at once
-        self.pause = pause  # seconds between two requests on the same line
+        self.per_10s = per_10s  # most requests the shop accepts in 10 seconds (0: no limit)
+        self.sent = []
+        self.gate = threading.Lock()
+
+    def wait_turn(self):
+        """Space the requests so a shop with a limit never has to refuse one."""
+        if not self.per_10s:
+            return
+        with self.gate:
+            now = time.time()
+            self.sent = [moment for moment in self.sent if now - moment < 10]
+            if len(self.sent) >= self.per_10s:
+                time.sleep(10 - (now - self.sent[0]) + 0.05)
+                self.sent.pop(0)
+            self.sent.append(time.time())
 
     def search(self, query):
         raise NotImplementedError
@@ -149,6 +193,84 @@ class WooCommerce(Shop):
                 )
             )
         return offers
+
+
+def _plain(text):
+    import unicodedata
+
+    text = unicodedata.normalize("NFKD", text.lower()).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9.]+", " ", text).strip()
+
+
+class WooCatalog(WooCommerce):
+    """A shop that limits searches: download its catalogue once a day and search it here.
+
+    About 30 requests a day instead of one per part, and every search after that is instant.
+    """
+
+    DAY = 24 * 3600
+    KEEP = 7 * DAY
+
+    def __init__(self, name, base, folder=None):
+        super().__init__(name, base, parallel=1)
+        self.folder = folder
+        self.lock = threading.Lock()
+        self.products = None  # [(plain title, Offer)]
+        self.loaded = 0
+
+    def _path(self):
+        import os
+
+        if not self.folder:
+            from . import search
+
+            self.folder = search.data_folder()
+        return os.path.join(self.folder, "catalogue-%s.json" % _plain(self.name).replace(" ", "-"))
+
+    def _download(self):
+        offers, page, pages = [], 1, 1
+        while page <= pages:
+            url = "%s/wp-json/wc/store/v1/products?per_page=100&page=%d" % (self.base, page)
+            try:
+                data = fetch_json(url)
+            except Busy:
+                time.sleep(20)  # the shop counts requests per minute
+                continue
+            offers += self.parse(data)
+            pages = 1 if len(data) < 100 else page + 1
+            page += 1
+        return offers
+
+    def _load(self):
+        path = self._path()
+        try:
+            with open(path, encoding="utf-8") as f:
+                saved = json.load(f)
+        except (OSError, ValueError):
+            saved = None
+        fresh = saved and time.time() - saved["time"] < self.DAY
+        if not fresh:
+            try:
+                offers = self._download()
+                saved = {"time": time.time(), "offers": [offer.to_dict() for offer in offers]}
+                with open(path + ".part", "w", encoding="utf-8") as f:
+                    json.dump(saved, f)
+                import os
+
+                os.replace(path + ".part", path)
+            except Exception:
+                if not saved or time.time() - saved["time"] > self.KEEP:
+                    raise  # an old catalogue is better than none, a very old one is not
+        self.products = [(_plain(offer["name"]), Offer(**offer)) for offer in saved["offers"]]
+        self.loaded = saved["time"]
+
+    def search(self, query):
+        with self.lock:
+            if self.products is None or time.time() - self.loaded > self.DAY:
+                self._load()
+        words = _plain(query).split()
+        found = [offer for title, offer in self.products if all(word in title for word in words)]
+        return found[:20]
 
 
 class Shopify(Shop):
@@ -237,11 +359,11 @@ class ElectronicShop(Shop):
 
 
 SHOPS = [
-    WooCommerce("Didactico", "https://didactico.tn", parallel=1, pause=0.5),  # limits quick visitors
+    WooCatalog("Didactico", "https://didactico.tn"),  # refuses more than about 20 searches a minute
     Shopify("CoThings", "https://cothings.net"),
     Shopify("Tuni Smart Innovation", "https://tuni-smart-innovation.com"),
     PrestaShop("Souilah Electronique", "https://souilah-electronique.tn"),
-    ElectronicShop("Electronic Shop", "https://es-online.tn"),
+    ElectronicShop("Electronic Shop", "https://es-online.tn", parallel=2, per_10s=15),  # refuses quick bursts
 ]
 
 # these shops ask robots to stay out, so the plugin only opens their search in your browser

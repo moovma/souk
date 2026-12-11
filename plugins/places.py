@@ -1,9 +1,12 @@
 """Where you are and where the shops are, to prefer the closest shop when prices are close."""
 
 import math
+import unicodedata
 
-# capital of each governorate (latitude, longitude)
+# capital of each governorate (latitude, longitude), and Mateur first
+MATEUR = "Mateur"
 GOVERNORATES = {
+    MATEUR: (37.040, 9.665),
     "Ariana": (36.862, 10.195),
     "Béja": (36.725, 9.182),
     "Ben Arous": (36.753, 10.219),
@@ -30,7 +33,7 @@ GOVERNORATES = {
     "Zaghouan": (36.402, 10.143),
 }
 
-# showroom of each shop, as written on its own website
+# showroom and phone of each shop, as written on its own website (checked December 2026)
 SHOPS = {
     "CoThings": ("Le Bardo, Tunis", (36.809, 10.134)),
     "Souilah Electronique": ("Tunis", (36.799, 10.180)),
@@ -38,6 +41,46 @@ SHOPS = {
     "Didactico": ("Sfax", (34.740, 10.760)),
     "Electronic Shop": ("Sfax", (34.740, 10.760)),
 }
+
+# whatsapp: written as WhatsApp on the shop's site; mobile: the shop's order mobile (WhatsApp not stated);
+# phone: a landline, calls only
+CONTACTS = {
+    "Tuni Smart Innovation": {"whatsapp": "21651954443"},
+    "Electronic Shop": {"whatsapp": "21694175000"},
+    "CoThings": {"mobile": "21629750003"},
+    "Didactico": {"mobile": "21654776776"},
+    "Souilah Electronique": {"phone": "21671259856"},
+}
+
+
+def places():
+    """Mateur first, then the 24 governorates."""
+    def plain(name):
+        return unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+
+    return [MATEUR] + sorted((name for name in GOVERNORATES if name != MATEUR), key=plain)
+
+
+def chat_number(shop):
+    """A number that can open a WhatsApp chat, or ''."""
+    contact = CONTACTS.get(shop, {})
+    return contact.get("whatsapp") or contact.get("mobile") or ""
+
+
+def phone(shop):
+    """'+216 51 954 443' for display."""
+    contact = CONTACTS.get(shop, {})
+    number = contact.get("whatsapp") or contact.get("mobile") or contact.get("phone") or ""
+    if len(number) != 11:
+        return ""
+    return "+216 %s %s %s" % (number[3:5], number[5:8], number[8:])
+
+
+def whatsapp_link(shop, message):
+    import urllib.parse
+
+    number = chat_number(shop)
+    return "https://wa.me/%s?text=%s" % (number, urllib.parse.quote(message)) if number else ""
 
 
 def city(shop):

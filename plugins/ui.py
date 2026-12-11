@@ -24,6 +24,7 @@ AMBER = wx.Colour(0x9A, 0x62, 0x00)
 RED = wx.Colour(0xC2, 0x25, 0x1A)
 SOFT = wx.Colour(0x9A, 0x9A, 0x9A)  # muted text on black
 ACID_SOFT = wx.Colour(0xF2, 0xFF, 0xC2)  # the best pick in a list
+WHATSAPP = wx.Colour(0x1D, 0xA8, 0x51)
 
 
 def _path(gc, points, close=False):
@@ -64,6 +65,15 @@ def _draw(gc, name, colour):
     elif name == "plus":
         line((5, 12), (19, 12))
         line((12, 5), (12, 19))
+    elif name == "chat":
+        path = gc.CreatePath()
+        path.AddArc(12, 11.5, 8.5, math.radians(130), math.radians(120), True)
+        path.AddLineToPoint(4, 21)
+        path.CloseSubpath()
+        gc.StrokePath(path)
+    elif name == "copy":
+        gc.DrawRoundedRectangle(8, 8, 12, 12, 2)
+        line((5, 15), (4, 15), (4, 4), (15, 4), (15, 5))
     elif name == "chip":
         gc.DrawRoundedRectangle(6, 6, 12, 12, 2)
         for i in (9, 12, 15):
@@ -85,6 +95,21 @@ def icon(window, name, size=16, colour=BLACK):
     return bitmap
 
 
+FONTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
+_faces = {}
+
+
+def _load_fonts():
+    """The website's fonts travel with the plugin (SIL Open Font License, see fonts/OFL.txt)."""
+    if sys.platform != "win32":
+        return  # elsewhere they are used when installed, with close fonts otherwise
+    import ctypes
+
+    for name in os.listdir(FONTS):
+        if name.endswith(".ttf"):
+            ctypes.windll.gdi32.AddFontResourceExW(os.path.join(FONTS, name), 0x10, 0)  # 0x10: this program only
+
+
 def _face(*names):
     for name in names:
         if wx.FontEnumerator.IsValidFacename(name):
@@ -92,17 +117,25 @@ def _face(*names):
     return ""
 
 
-_faces = {}
-
-
 def font(kind, points, bold=False, italic=False):
-    """The website's fonts when installed (DM Serif Display, Manrope, DM Mono), close ones otherwise."""
+    """kind: serif (titles), sans (text), mono (labels), like www.moovma.tn."""
     if not _faces:
-        _faces.update(serif=_face("DM Serif Display", "Georgia", "Cambria"),
-                      sans=_face("Manrope", "Segoe UI", "Arial"),
-                      mono=_face("DM Mono", "Consolas", "Courier New"))
-    info = wx.FontInfo(points).FaceName(_faces[kind])
-    return wx.Font(info.Bold(bold).Italic(italic))
+        try:
+            _load_fonts()
+        except Exception:
+            pass
+        _faces.update(
+            serif=_face("DM Serif Display", "Georgia"),
+            sans=_face("Manrope", "Segoe UI", "Arial"),
+            sans_bold=_face("Manrope SemiBold"),
+            mono=_face("DM Mono", "Consolas", "Courier New"),
+            mono_bold=_face("DM Mono Medium"),
+        )
+    face = _faces.get(kind + "_bold") if bold else None
+    info = wx.FontInfo(points).FaceName(face or _faces[kind]).Italic(italic)
+    if bold and not face:
+        info = info.Bold()
+    return wx.Font(info)
 
 
 def text(parent, label="", points=10, bold=False, colour=BLACK, kind="sans"):
@@ -123,32 +156,55 @@ def label(parent, words, number="", colour=MUTED):
     return row
 
 
-class Pill(wx.Control):
-    """The website's pill button: outlined, or acid green for the main action."""
+# pill styles: background, border, ink; then the same when the mouse is over it
+STYLES = {
+    "outline": ((WHITE, BLACK, BLACK), (BLACK, BLACK, WHITE)),
+    "primary": ((ACID, ACID, BLACK), (BLACK, BLACK, ACID)),
+    "dark": ((BLACK, BLACK, WHITE), (ACID, ACID, BLACK)),
+    "whatsapp": ((WHATSAPP, WHATSAPP, WHITE), (BLACK, BLACK, WHITE)),
+    "chip": ((WHITE, LINE, BLACK), (WHITE, BLACK, BLACK)),
+    "chip_on": ((BLACK, BLACK, WHITE), (BLACK, BLACK, WHITE)),
+}
 
-    def __init__(self, parent, label="", icon_name=None, tip="", primary=False, round_only=False):
+
+class Pill(wx.Control):
+    """The website's pill button."""
+
+    def __init__(self, parent, label="", icon_name=None, tip="", style="outline", small=False, round_only=False):
         super().__init__(parent, style=wx.BORDER_NONE)
         self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
-        self.label = label.upper()
         self.icon_name = icon_name
-        self.primary = primary
+        self.style = style
+        self.small = small
         self.hover = self.down = False
         self.icons = {}
-        self.SetFont(font("mono", 10 if primary else 8, bold=primary))
+        self.round_only = round_only
+        self.SetFont(font("mono", 10 if style == "primary" and not small else 8, bold=style == "primary"))
         if tip:
             self.SetToolTip(tip)
-        height = self.FromDIP(44 if primary else 32)
-        if round_only:
-            width = height
-        else:
-            width = self.GetTextExtent(self.label)[0] + self.FromDIP(40 + (22 if icon_name else 0))
-        self.SetInitialSize((width, height))
         self.SetCursor(wx.Cursor(wx.CURSOR_HAND))
+        self.SetLabel(label)
         self.Bind(wx.EVT_PAINT, self.on_paint)
         self.Bind(wx.EVT_ENTER_WINDOW, lambda e: self._state(hover=True))
         self.Bind(wx.EVT_LEAVE_WINDOW, lambda e: self._state(hover=False, down=False))
         self.Bind(wx.EVT_LEFT_DOWN, lambda e: self._state(down=True))
         self.Bind(wx.EVT_LEFT_UP, self.on_up)
+
+    def SetLabel(self, label):
+        self.label = label.upper()
+        height = self.FromDIP(26 if self.small else (44 if self.style == "primary" else 32))
+        if self.round_only:
+            width = height
+        else:
+            padding = 26 if self.small else 40
+            width = self.GetTextExtent(self.label)[0] + self.FromDIP(padding + (20 if self.icon_name else 0))
+        self.SetInitialSize((width, height))
+        self.SetMinSize((width, height))
+        self.Refresh()
+
+    def set_style(self, style):
+        self.style = style
+        self.Refresh()
 
     def _state(self, **changes):
         for name, value in changes.items():
@@ -168,33 +224,26 @@ class Pill(wx.Control):
             command.SetEventObject(self)
             self.GetEventHandler().ProcessEvent(command)
 
-    def colours(self):
-        """background, border, ink"""
-        if not self.IsEnabled():
-            return (wx.Colour(0xE8, 0xF7, 0xA8) if self.primary else WHITE), LINE, wx.Colour(0xA8, 0xA8, 0xA8)
-        if self.primary:
-            return (BLACK if self.hover else ACID), BLACK, (ACID if self.hover else BLACK)
-        if self.hover:
-            return BLACK, BLACK, WHITE
-        return WHITE, BLACK, BLACK
-
     def on_paint(self, event):
         dc = wx.AutoBufferedPaintDC(self)
         dc.SetBackground(wx.Brush(self.GetParent().GetBackgroundColour()))
         dc.Clear()
         gc = wx.GraphicsContext.Create(dc)
         width, height = self.GetClientSize()
-        fill, border, ink = self.colours()
+        if self.IsEnabled():
+            fill, border, ink = STYLES[self.style][1 if self.hover else 0]
+        else:
+            fill, border, ink = WHITE, LINE, wx.Colour(0xB0, 0xB0, 0xB0)
         gc.SetBrush(wx.Brush(fill))
         gc.SetPen(wx.Pen(border, 1))
         gc.DrawRoundedRectangle(0.5, 0.5, width - 1.5, height - 1.5, (height - 1.5) / 2.0)
-        key = (ink.GetRGB(),)
         bitmap = None
         if self.icon_name:
-            bitmap = self.icons.get(key) or self.icons.setdefault(key, icon(self, self.icon_name, 16, ink))
+            key = ink.GetRGB()
+            bitmap = self.icons.get(key) or self.icons.setdefault(key, icon(self, self.icon_name, 14 if self.small else 16, ink))
         gc.SetFont(self.GetFont(), ink)
         text_width, text_height = gc.GetTextExtent(self.label) if self.label else (0, 0)
-        gap = self.FromDIP(8) if bitmap and self.label else 0
+        gap = self.FromDIP(7) if bitmap and self.label else 0
         size = bitmap.GetWidth() if bitmap else 0
         x = (width - size - gap - text_width) / 2.0
         if bitmap:
@@ -203,8 +252,46 @@ class Pill(wx.Control):
             gc.DrawText(self.label, x + size + gap, (height - text_height) / 2.0)
 
 
-def button(parent, label, icon_name=None, tip="", primary=False):
-    return Pill(parent, label, icon_name, tip, primary, round_only=not label)
+def button(parent, label, icon_name=None, tip="", primary=False, style=None, small=False):
+    return Pill(parent, label, icon_name, tip, style or ("primary" if primary else "outline"), small, round_only=not label)
+
+
+class Badge(wx.Control):
+    """A small coloured label: IN STOCK, OUT OF STOCK..."""
+
+    def __init__(self, parent, words, fill, ink):
+        super().__init__(parent, style=wx.BORDER_NONE)
+        self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
+        self.words, self.fill, self.ink = words.upper(), fill, ink
+        self.SetFont(font("mono", 7, bold=True))
+        width = self.GetTextExtent(self.words)[0] + self.FromDIP(16)
+        self.SetInitialSize((width, self.FromDIP(20)))
+        self.Bind(wx.EVT_PAINT, self.on_paint)
+
+    def on_paint(self, event):
+        dc = wx.AutoBufferedPaintDC(self)
+        dc.SetBackground(wx.Brush(self.GetParent().GetBackgroundColour()))
+        dc.Clear()
+        gc = wx.GraphicsContext.Create(dc)
+        width, height = self.GetClientSize()
+        gc.SetBrush(wx.Brush(self.fill))
+        gc.SetPen(wx.Pen(self.fill, 1))
+        gc.DrawRoundedRectangle(0, 0, width - 1, height - 1, (height - 1) / 2.0)
+        gc.SetFont(self.GetFont(), self.ink)
+        text_width, text_height = gc.GetTextExtent(self.words)
+        gc.DrawText(self.words, (width - text_width) / 2.0, (height - text_height) / 2.0)
+
+
+STOCK = {  # words, background, ink
+    True: ("In stock", wx.Colour(0xE3, 0xF6, 0xDA), wx.Colour(0x1E, 0x6B, 0x00)),
+    None: ("Ask the shop", wx.Colour(0xEE, 0xEE, 0xEE), wx.Colour(0x55, 0x55, 0x55)),
+    False: ("Out of stock", wx.Colour(0xFB, 0xE3, 0xE0), wx.Colour(0xB0, 0x20, 0x16)),
+}
+
+
+def stock_badge(parent, stock):
+    words, fill, ink = STOCK[stock]
+    return Badge(parent, words, fill, ink)
 
 
 def panel(parent, colour=WHITE):

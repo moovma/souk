@@ -402,15 +402,15 @@ ACCESSORY = ("extension", "support", "boitier", "cable", "adaptateur", "dissipat
 
 
 def sort_search(words, offers):
-    """Free search: the thing itself before accessories made for it, then the cheapest."""
+    """Free search: what you asked for first, in stock before the rest, accessories after, then the cheapest."""
     asked = plain(words)
     wanted = asked.split()
 
     def key(found):
         title = plain(found.offer.name)
         return (not all(word in title for word in wanted),
+                STOCK_ORDER[found.offer.stock],
                 any(word in title and word not in asked for word in ACCESSORY),
-                found.offer.stock is False,
                 found.offer.price)
 
     return sorted(offers, key=key)
@@ -430,10 +430,13 @@ class Match:
         return round(self.items(needed) * self.offer.price, 3)
 
 
+STOCK_ORDER = {True: 0, None: 1, False: 2}  # in stock, not said, out of stock
+
+
 def quality(found):
-    """How well an offer fits, before its price: smaller is better."""
+    """How well an offer fits, before its price: smaller is better. Availability comes first."""
     note = found.note
-    return (found.offer.stock is False, found.verdict != GOOD, "module" in note, "not written" in note,
+    return (STOCK_ORDER[found.offer.stock], found.verdict != GOOD, "module" in note, "not written" in note,
             "on the shop page" in note)
 
 
