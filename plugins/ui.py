@@ -162,6 +162,7 @@ STYLES = {
     "primary": ((ACID, ACID, BLACK), (BLACK, BLACK, ACID)),
     "dark": ((BLACK, BLACK, WHITE), (ACID, ACID, BLACK)),
     "whatsapp": ((WHATSAPP, WHATSAPP, WHITE), (BLACK, BLACK, WHITE)),
+    "flat": ((PAGE, PAGE, BLACK), (ACID, ACID, BLACK)),
     "chip": ((WHITE, LINE, BLACK), (WHITE, BLACK, BLACK)),
     "chip_on": ((BLACK, BLACK, WHITE), (BLACK, BLACK, WHITE)),
 }
@@ -278,7 +279,7 @@ class Fade(wx.Control):
         size = float(self.FromDIP(self.tile))
         columns, rows = int(math.ceil(width / size)) + 1, int(math.ceil(height / size)) + 1
         random.seed(7)
-        fade = gc.CreateLinearGradientBrush(0, 0, width * 0.85, 0, wx.Colour(0, 0, 0, 255), wx.Colour(0, 0, 0, 0))
+        fade = gc.CreateLinearGradientBrush(0, 0, width, 0, wx.Colour(0, 0, 0, 255), wx.Colour(0, 0, 0, 0))
         gc.SetBrush(fade)
         gc.SetPen(wx.TRANSPARENT_PEN)
         gc.DrawRectangle(0, 0, width, height)
@@ -287,11 +288,15 @@ class Fade(wx.Control):
         pens = {}
         for column in range(columns):
             # the stroke thins smoothly from left to right: solid shapes, then lines, then hair lines
-            amount = max(0.0, 1.0 - (column + 0.5) / (columns - 1.0)) ** 1.6
+            across = (column + 0.5) / (columns - 1.0)
+            amount = max(0.0, 1.0 - across) ** 1.6
             weight = max(1.0, thickest * amount)
-            pen = pens.get(round(weight, 1))
+            # the last stretch fades out completely, so the lines dissolve into the green block
+            alpha = int(255 * min(1.0, max(0.0, (1.0 - across) / 0.3)) ** 1.2)
+            key = (round(weight, 1), alpha // 8)
+            pen = pens.get(key)
             if pen is None:
-                pen = pens[round(weight, 1)] = wx.Pen(BLACK, int(round(weight)) if weight >= 2 else 1)
+                pen = pens[key] = wx.Pen(wx.Colour(0, 0, 0, alpha), int(round(weight)) if weight >= 2 else 1)
                 pen.SetCap(wx.CAP_ROUND)
             gc.SetPen(pen)
             for row in range(rows):
@@ -307,6 +312,39 @@ class Fade(wx.Control):
                     path.MoveToPoint(x, y + size / 2.0)
                     path.AddArc(x, y + size, half, 1.5 * math.pi, 2 * math.pi, True)
                 gc.StrokePath(path)
+
+
+class Stepper(wx.Panel):
+    """One rounded pill: a round minus, the number you can type, a round plus."""
+
+    def __init__(self, parent, value="1", digits=5):
+        super().__init__(parent)
+        self.SetBackgroundColour(PAGE)
+        self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
+        self.minus = Pill(self, "", "minus", "One board less", style="flat", round_only=True)
+        self.plus = Pill(self, "", "plus", "One board more", style="flat", round_only=True)
+        self.field = wx.TextCtrl(self, value=value, style=wx.TE_CENTRE | wx.BORDER_NONE,
+                                 size=(self.FromDIP(14 + 9 * digits), -1))
+        self.field.SetFont(font("sans", 12, bold=True))
+        self.field.SetBackgroundColour(PAGE)
+        self.field.SetMaxLength(digits)
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        gap = self.FromDIP(3)
+        row.Add(self.minus, 0, wx.ALL, gap)
+        row.Add(self.field, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT | wx.RIGHT, self.FromDIP(4))
+        row.Add(self.plus, 0, wx.ALL, gap)
+        self.SetSizer(row)
+        self.Bind(wx.EVT_PAINT, self.on_paint)
+
+    def on_paint(self, event):
+        dc = wx.AutoBufferedPaintDC(self)
+        dc.SetBackground(wx.Brush(self.GetParent().GetBackgroundColour()))
+        dc.Clear()
+        gc = wx.GraphicsContext.Create(dc)
+        width, height = self.GetClientSize()
+        gc.SetBrush(wx.Brush(PAGE))
+        gc.SetPen(wx.TRANSPARENT_PEN)
+        gc.DrawRoundedRectangle(0, 0, width, height, height / 2.0)
 
 
 class Badge(wx.Control):
