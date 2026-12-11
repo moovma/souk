@@ -49,9 +49,30 @@ class Line:
         self.choice = None
         self.reason = ""
         self.searched = False
+        self.offers = []  # everything the shops returned, including what did not match
+        self.donors = []  # modules that carry the part, found on request
 
-    def set_matches(self, matches, preferred_url="", boards=1, km=None):
-        """Pick the best offer: the right part first, then the cheapest, then the closest shop."""
+    def others(self):
+        """Products the shops returned that did not pass the matching: the user may still choose one."""
+        known = {m.offer.url for m in self.matches}
+        loose = [match.Match(o, match.CHECK, "not matched to your part: check it fits", 1)
+                 for o in self.offers if o.url not in known]
+        return match.sort_search(self.part.title, loose)
+
+    def manual(self, url):
+        """What the user chose by hand, even if the matching would not have shown it."""
+        for found in self.donors:
+            if found.offer.url == url:
+                return found
+        for offer in self.offers:
+            if offer.url == url:
+                return match.Match(offer, match.CHECK, "chosen by you: check it fits", 1)
+        return None
+
+    def set_matches(self, matches, preferred_url="", boards=1, km=None, offers=None):
+        """Pick the best offer: in stock, the right part, then the cheapest, then the closest shop."""
+        if offers is not None:
+            self.offers = offers
         self.matches = matches
         needed = self.needed(boards)
         # a module is never chosen on its own in place of a bare part: the user can still pick it
@@ -76,6 +97,8 @@ class Line:
             else:
                 self.reason = "Best pick: the closest shop, only %.3f TND more than %s" % (extra, cheapest.offer.shop)
         chosen = next((m for m in matches if m.offer.url == preferred_url), None)
+        if not chosen and preferred_url:
+            chosen = self.manual(preferred_url)
         if chosen:
             self.reason = "Your choice"
         self.choice = chosen or automatic

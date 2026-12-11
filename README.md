@@ -37,6 +37,15 @@ then in KiCad: **Plugin and Content Manager > Install from File...** (not tested
      (Souilah Electronique has a landline only: the button copies its number),
    - **Use** puts that product in your BOM; Souk remembers it for that project.
 
+   **Not the part you wanted?** Click **Use** on another card. **Show other products** also lists
+   what the shops returned but Souk did not match to your part, so you can choose any of them.
+   **Best pick** forgets your choice and lets Souk pick again.
+
+   **A part is missing or out of stock?** Souk gives a hint when it knows where else the part
+   exists, and **Find a module with it** searches the shops for modules that already carry it
+   (for example, a 33 µH inductor is on LM2596 modules). A module comes with a warning: you must
+   take the part off it with a soldering iron or hot air. Souk never picks a module by itself.
+
    The chips above the cards show **All shops** or one shop at a time. The parts also light up
    on your board.
 5. **Set "Boards"** (type it, or use − and +). Quantities, packs and totals follow.
@@ -49,6 +58,8 @@ then in KiCad: **Plugin and Content Manager > Install from File...** (not tested
    - `<project>-order-<shop>.html`: the same list with **Send on WhatsApp** and **Copy as a message**.
 
 ![Souk window](docs/souk-window.png)
+
+![A missing part: suggestions and modules that carry it](docs/suggestions.png)
 
 ![One order list per shop](docs/order-list.png)
 
@@ -68,10 +79,22 @@ up shop by shop as they arrive.
 | [Tuni Smart Innovation](https://tuni-smart-innovation.com) | Ariana | WhatsApp 51 954 443 | prices, photos, stock |
 | [Didactico](https://didactico.tn) | Sfax | WhatsApp to their order mobile, 54 776 776 | prices, photos, stock |
 | [Electronic Shop](https://es-online.tn) | Sfax | WhatsApp 94 175 000 | prices, photos (stock not shown) |
-| 2B Trading, SELI | | | a button opens their search in your browser |
+| [2B Trading](https://2btrading.tn) | Sahloul, Sousse | WhatsApp 58 384 693 | prices, photos (stock not shown) |
+| [SELI](https://seli.tn) | Boumhel, Ben Arous | WhatsApp 29 002 608 | prices, photos, stock |
 
 Numbers are the ones written on each shop's website. Tuni Smart Innovation and Electronic Shop give
-them as WhatsApp numbers; for CoThings and Didactico it is their shop mobile.
+them as WhatsApp numbers, and 2B Trading and SELI link to WhatsApp chats on their contact pages;
+for CoThings and Didactico it is their shop mobile.
+
+### What Souk cannot do
+
+- **Know what is inside a module.** The module hints come from a short list written by hand (LM2596
+  and TP4056 modules, modules with a given chip). For anything else, use the search box.
+- **Check that a part taken from a module fits.** Souk reads product titles, not datasheets: the
+  inductor's current rating, the diode's voltage or the package size may differ from your footprint.
+- **Desolder for you.** Reusing a part from a module costs time and needs the right tools.
+- **Show stock for 2B Trading and Electronic Shop.** Their search answers do not say it, so they show
+  "Ask the shop", and a shop that says "in stock" is ranked first.
 
 All prices are in Tunisian dinars, **without delivery**. Distances are straight lines from the
 centre of your city to the showroom written on the shop's website.

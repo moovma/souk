@@ -398,6 +398,41 @@ def judge(part, name):
     return (CHECK if notes else GOOD), "; ".join(notes), pack
 
 
+def donors(part):
+    """Where else a part you cannot buy may be found: [(shop search words, what to tell, regex the title must match)].
+
+    These are suggestions, never automatic picks: using a module as a donor means taking the part
+    off it with a soldering iron or hot air, so the user must decide.
+    """
+    value = plain(part.value).replace(" ", "").replace("_", "")
+    head = prefix(part.refs[0])
+    found = []
+
+    def add(words, text, must):
+        if not any(words == known[0] for known in found):
+            found.append((words, text, must))
+
+    buck = ("LM2596 step-down modules usually carry a 33 uH power inductor, a 3 A Schottky diode and electrolytic "
+            "capacitors on the board.")
+    if part.kind == "inductor" and re.match(r"33(\.0)?u", value):
+        add("module lm2596", buck, "lm2596")
+    if re.match(r"(ss34|ss54|sk34|1n5822|1n5824|b340)", value):
+        add("module lm2596", buck, "lm2596")
+    if re.match(r"(dw01|fs8205|8205)", value):
+        add("module tp4056", "TP4056 charger modules carry a DW01 battery protection chip and an 8205 dual MOSFET.", "tp4056")
+    if part.kind in ("resistor", "capacitor") and part.size:
+        word = "resistances" if part.kind == "resistor" else "condensateurs"
+        add("kit assortiment %s cms %s" % (word, part.size),
+            "An assortment kit of %s parts holds many values; check that yours is in it." % part.size,
+            r"(kit|assortiment).*%s|%s.*(kit|assortiment)" % (part.size, part.size))
+    numbers = part_numbers(part.value, part.mpn)
+    if part.kind == "part" and numbers and head in ("U", "IC") and not re.search(r"module|breakout|pololu", value):
+        add("module %s" % numbers[-1],
+            "A module with this chip already soldered on: use the module, or take the chip off it.",
+            re.escape(re.sub(r"[^a-z0-9]", "", plain(numbers[-1]))))
+    return found
+
+
 ACCESSORY = ("extension", "support", "boitier", "cable", "adaptateur", "dissipateur", "kit", "shield", "pour ", "for ")
 
 

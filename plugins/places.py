@@ -40,6 +40,8 @@ SHOPS = {
     "Tuni Smart Innovation": ("Ariana", (36.862, 10.195)),
     "Didactico": ("Sfax", (34.740, 10.760)),
     "Electronic Shop": ("Sfax", (34.740, 10.760)),
+    "2B Trading": ("Sahloul, Sousse", (35.831, 10.591)),
+    "SELI": ("Boumhel, Ben Arous", (36.725, 10.300)),
 }
 
 # whatsapp: written as WhatsApp on the shop's site; mobile: the shop's order mobile (WhatsApp not stated);
@@ -50,6 +52,8 @@ CONTACTS = {
     "CoThings": {"mobile": "21629750003"},
     "Didactico": {"mobile": "21654776776"},
     "Souilah Electronique": {"phone": "21671259856"},
+    "2B Trading": {"whatsapp": "21658384693"},
+    "SELI": {"whatsapp": "21629002608"},
 }
 
 

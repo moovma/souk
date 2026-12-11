@@ -133,6 +133,20 @@ def test_best_pick():
         shops.Offer("A", "ESP8266 NodeMcu", 15.0, "https://x", stock=True),
         shops.Offer("B", "Carte ESP32-C6 DevKit", 49.0, "https://y", stock=None))])
     assert found[0].offer.shop == "B"  # what you asked for comes before stock
+    # a product the matching rejected can still be chosen by hand, and the choice is remembered
+    other = shops.Offer("CoThings", "Self 22uH CMS", 0.4, "https://z", stock=True)
+    inductor = match.Part(["L1"], "33uH", "L_Taiyo-Yuden_NR-60xx")
+    line = bom.Line(inductor)
+    line.set_matches(match.rank(inductor, [other]), "", 1, None, [other])
+    assert line.choice is None and line.others()[0].offer.url == "https://z"
+    line.set_matches(match.rank(inductor, [other]), "https://z", 1, None, [other])
+    assert line.choice.offer.url == "https://z" and line.reason == "Your choice"
+    # smart suggestions: a 33 uH inductor comes on LM2596 modules; a bare IC may come on a module
+    assert match.donors(inductor)[0][0] == "module lm2596"
+    chip = match.Part(["U1"], "TP4056", "SOIC-8_3.9x4.9mm")
+    assert match.donors(chip)[0][0] == "module TP4056"
+    assert not match.donors(match.Part(["J1"], "Conn", "Connector_PinHeader_2.54mm_1x04"))
+    assert places.chat_number("2B Trading") and places.chat_number("SELI")
 
 
 def test_online():

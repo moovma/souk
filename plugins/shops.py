@@ -364,10 +364,9 @@ SHOPS = [
     Shopify("Tuni Smart Innovation", "https://tuni-smart-innovation.com"),
     PrestaShop("Souilah Electronique", "https://souilah-electronique.tn"),
     ElectronicShop("Electronic Shop", "https://es-online.tn", parallel=2, per_10s=15),  # refuses quick bursts
+    PrestaShop("2B Trading", "https://2btrading.tn"),  # does not say what is in stock
+    WooCommerce("SELI", "https://seli.tn"),
 ]
 
-# these shops ask robots to stay out, so the plugin only opens their search in your browser
-BROWSE_ONLY = [
-    ("2B Trading", "https://2btrading.tn/recherche?controller=search&s=%s"),
-    ("SELI", "https://seli.tn/?s=%s&post_type=product"),
-]
+# shops that cannot be searched by the plugin get a button that opens their search in your browser
+BROWSE_ONLY = []

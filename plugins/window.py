@@ -1,6 +1,7 @@
 """The Souk window: your board's parts on the left, where to buy each one on the right."""
 
 import os
+import re
 import sys
 import threading
 import webbrowser
@@ -85,7 +86,7 @@ class OfferCard(wx.Panel):
         self.SetBackgroundColour(ui.WHITE)
         self.view, self.found, self.line = view, found, line
         offer = found.offer
-        chosen = bool(line and found is line.choice)
+        chosen = bool(line and line.choice and found.offer.url == line.choice.offer.url)
         row = wx.BoxSizer(wx.HORIZONTAL)
 
         bar = ui.panel(self, ui.ACID if chosen else ui.WHITE)
@@ -143,10 +144,12 @@ class OfferCard(wx.Panel):
         middle.Add(ui.text(self, meta, 9, colour=ui.MUTED), 0, wx.TOP, self.FromDIP(3))
         badges = wx.BoxSizer(wx.HORIZONTAL)
         badges.Add(ui.stock_badge(self, offer.stock), 0, wx.ALIGN_CENTER_VERTICAL)
-        if found.note:
-            note = ui.text(self, "Check: " + found.note, 9, colour=ui.AMBER)
-            badges.Add(note, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, self.FromDIP(8))
         middle.Add(badges, 0, wx.TOP, self.FromDIP(6))
+        if found.note:
+            words = found.note[0].upper() + found.note[1:]
+            note = ui.text(self, "", 9, colour=ui.AMBER)
+            note.SetLabel(wordwrap(words, room, wx.ClientDC(note)))
+            middle.Add(note, 0, wx.TOP, self.FromDIP(4))
         row.Add(middle, 1, wx.TOP | wx.BOTTOM | wx.RIGHT, self.FromDIP(10))
 
         row.Add(right, 0, wx.EXPAND | wx.ALL, self.FromDIP(10))
@@ -187,6 +190,7 @@ class SoukWindow(wx.Dialog):
         self.free_words = ""
         self.free_waiting = 0
         self.shop_filter = ""
+        self.show_others = False  # also list products that did not match the part
         self.shown = None  # what the cards show now, to rebuild them only when it changes
         self.rebuild_timer = None
         self.generation = 0
@@ -326,6 +330,18 @@ class SoukWindow(wx.Dialog):
         box.Add(self.title)
         box.Add(self.refs, 0, wx.TOP, self.FromDIP(4))
         box.Add(self.reason, 0, wx.TOP, self.FromDIP(4))
+        self.hint = ui.text(self, "", 9, colour=ui.AMBER)
+        box.Add(self.hint, 0, wx.TOP, self.FromDIP(4))
+        self.tools = wx.WrapSizer(wx.HORIZONTAL, 0)
+        self.best_button = ui.button(self, "Best pick", "refresh", "Forget your choice and let Souk pick again", small=True)
+        self.others_button = ui.button(self, "Show other products", "search", "Also list products that Souk did not match to this part", small=True)
+        self.donor_button = ui.button(self, "Find a module with it", "chip", "Search for modules that already carry this part", small=True)
+        for tool in (self.best_button, self.others_button, self.donor_button):
+            self.tools.Add(tool, 0, wx.RIGHT | wx.BOTTOM, self.FromDIP(6))
+        self.best_button.Bind(wx.EVT_BUTTON, lambda event: self.best_pick())
+        self.others_button.Bind(wx.EVT_BUTTON, lambda event: self.toggle_others())
+        self.donor_button.Bind(wx.EVT_BUTTON, lambda event: self.find_donors())
+        box.Add(self.tools, 0, wx.EXPAND | wx.TOP, self.FromDIP(8))
         self.chips = wx.WrapSizer(wx.HORIZONTAL, 0)  # 0: chips keep their size
         box.Add(self.chips, 0, wx.EXPAND | wx.TOP | wx.BOTTOM, self.FromDIP(8))
         box.Add(self._line(), 0, wx.EXPAND)
@@ -335,13 +351,14 @@ class SoukWindow(wx.Dialog):
         self.cards.SetSizer(wx.BoxSizer(wx.VERTICAL))
         self.cards.Bind(wx.EVT_CHILD_FOCUS, lambda event: None)  # clicking a card must not scroll the list
         box.Add(self.cards, 1, wx.EXPAND)
-        others = wx.BoxSizer(wx.HORIZONTAL)
-        others.Add(ui.label(self, "Not listed here? Look on"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, self.FromDIP(6))
-        for name, url in shops.BROWSE_ONLY:
-            other = ui.button(self, name, "open", "Opens %s's search in your browser" % name, small=True)
-            other.Bind(wx.EVT_BUTTON, lambda event, u=url: self.browse(u))
-            others.Add(other, 0, wx.LEFT, self.FromDIP(4))
-        box.Add(others, 0, wx.TOP | wx.BOTTOM, self.FromDIP(10))
+        if shops.BROWSE_ONLY:
+            others = wx.BoxSizer(wx.HORIZONTAL)
+            others.Add(ui.label(self, "Not listed here? Look on"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, self.FromDIP(6))
+            for name, url in shops.BROWSE_ONLY:
+                other = ui.button(self, name, "open", "Opens %s's search in your browser" % name, small=True)
+                other.Bind(wx.EVT_BUTTON, lambda event, u=url: self.browse(u))
+                others.Add(other, 0, wx.LEFT, self.FromDIP(4))
+            box.Add(others, 0, wx.TOP | wx.BOTTOM, self.FromDIP(10))
         return box
 
     def _footer(self):
@@ -424,9 +441,9 @@ class SoukWindow(wx.Dialog):
         boards = self.get_boards()
         saved = self.saved_choices()
         for line in self.lines:
-            if line.matches:
+            if line.matches or line.offers:
                 searched = line.searched
-                matches = match.rank(line.part, [m.offer for m in line.matches], boards)
+                matches = match.rank(line.part, line.offers, boards)
                 line.set_matches(matches, saved.get(line.part.key, ""), boards, self.km)
                 line.searched = searched
         self.paint_parts()
@@ -489,7 +506,7 @@ class SoukWindow(wx.Dialog):
             if line.part.key != key:
                 continue
             matches = match.rank(line.part, offers, boards)
-            line.set_matches(matches, self.saved_choices().get(key, ""), boards, self.km)
+            line.set_matches(matches, self.saved_choices().get(key, ""), boards, self.km, offers)
             line.searched = finished
             if finished:
                 self.done.add(key)
@@ -608,7 +625,77 @@ class SoukWindow(wx.Dialog):
         self.Layout()
 
     def offers_now(self):
-        return list(self.selected.matches) if self.selected else list(self.free)
+        if not self.selected:
+            return list(self.free)
+        line = self.selected
+        items = list(line.matches) + list(line.donors)
+        if self.show_others:
+            items += line.others()
+        seen, unique = set(), []
+        for found in items:
+            if found.offer.url not in seen:
+                seen.add(found.offer.url)
+                unique.append(found)
+        return unique
+
+    def best_pick(self):
+        """Forget the user's choice for this part and pick again."""
+        line = self.selected
+        if not line:
+            return
+        self.choices.get(self.project(), {}).pop(line.part.key, None)
+        try:
+            search.save_json(self.choices_path, self.choices)
+        except OSError:
+            pass
+        line.donors = []
+        matches = match.rank(line.part, line.offers, self.get_boards())
+        line.set_matches(matches, "", self.get_boards(), self.km)
+        self.paint_part(self.lines.index(line))
+        self.paint_summary()
+        self.shown = None
+        self.paint_offers()
+
+    def toggle_others(self):
+        self.show_others = not self.show_others
+        self.shown = None
+        self.paint_offers()
+
+    def find_donors(self):
+        """Search the shops for modules that carry this part. A button, because it asks every shop again."""
+        line = self.selected
+        if not line:
+            return
+        ideas = match.donors(line.part)
+        self.donor_button.Enable(False)
+        self.detail.SetLabel("Looking for modules that carry %s..." % line.part.value)
+        generation = self.generation
+
+        def work():
+            found = {}
+            for words, what, must in ideas:
+                for offer in self.searcher.search(words):
+                    title = match.plain(offer.name)
+                    squeezed = re.sub(r"[^a-z0-9]", "", title)
+                    if offer.stock is False or not (re.search(must, title) or re.search(must, squeezed)):
+                        continue
+                    found[offer.url] = match.Match(offer, match.CHECK,
+                                                   "donor: take the part off this board. " + what, 1)
+            self.searcher.save()
+            wx.CallAfter(self._donors_arrived, line, sorted(
+                found.values(), key=lambda m: (match.STOCK_ORDER[m.offer.stock], m.offer.price)))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _donors_arrived(self, line, found):
+        if not self:
+            return
+        line.donors = found[:12]
+        self.donor_button.Enable(True)
+        self.detail.SetLabel("%d module%s found that may carry it." % (len(found), "" if len(found) == 1 else "s")
+                             if found else "No module found for it.")
+        self.shown = None
+        self.paint_offers()
 
     def paint_offers_soon(self):
         """Results arrive in bursts: redraw the cards at most a few times a second."""
@@ -624,6 +711,23 @@ class SoukWindow(wx.Dialog):
             self.title.SetLabel(line.part.title)
             self.refs.SetLabel(self._refs_text(line).upper())
             self.reason.SetLabel(line.reason if line.choice else "")
+            ideas = match.donors(line.part)
+            weak = not line.choice or line.choice.offer.stock is False
+            width = max(self.FromDIP(300), self.cards.GetSize().width - self.FromDIP(24))
+            if ideas and weak:
+                self.hint.SetLabel(("Not available? " if line.choice else "Not found? ") + ideas[0][1] + " "
+                                   "Using a module means taking the part off it with a soldering iron or hot air.")
+            elif weak and line.searched:
+                self.hint.SetLabel("Not available. Use \"Show other products\" to pick a close one by hand.")
+            else:
+                self.hint.SetLabel("")
+            self.hint.Wrap(width)
+            self.hint.SetMinSize(self.hint.GetBestSize())
+            self.best_button.Show(bool(line.choice and line.reason == "Your choice"))
+            self.others_button.SetLabel("Hide other products" if self.show_others else "Show other products")
+            self.others_button.Show(bool(line.offers))
+            self.donor_button.Show(bool(ideas))
+            self.donor_button.SetLabel("Find a module with it" if not line.donors else "Search modules again")
         elif self.free_words:
             self.title.SetLabel(self.free_words)
             words = "%d products from %d shops" % (len(offers), len({m.offer.shop for m in offers}))
@@ -631,6 +735,9 @@ class SoukWindow(wx.Dialog):
                 words += ",  still asking %d" % self.free_waiting
             self.refs.SetLabel(words.upper())
             self.reason.SetLabel("")
+            for widget in (self.best_button, self.others_button, self.donor_button):
+                widget.Show(False)
+            self.hint.SetLabel("")
         counts = {}
         for found in offers:
             counts[found.offer.shop] = counts.get(found.offer.shop, 0) + 1
@@ -640,7 +747,8 @@ class SoukWindow(wx.Dialog):
         width = self.cards.GetClientSize().width
         state = ([m.offer.url for m in visible[:MAX_CARDS]], line.choice.offer.url if line and line.choice else "",
                  line.reason if line else "", self.shop_filter, sorted(counts.items()), self.place_in_use(),
-                 self.get_boards(), bool(line and line.searched), self.free_waiting > 0, width // 40)
+                 self.get_boards(), bool(line and line.searched), self.free_waiting > 0, self.show_others,
+                 len(line.donors) if line else 0, width // 40)
         if state == self.shown:
             self.Layout()
             return
@@ -710,6 +818,7 @@ class SoukWindow(wx.Dialog):
         self.free_words = ""
         self.selected = self.lines[row]
         self.shop_filter = ""
+        self.show_others = False
         self.paint_offers()
         self.show_on_board(self.selected.part.refs)
 
