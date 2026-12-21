@@ -238,6 +238,7 @@ class WooCatalog(WooCommerce):
                 continue
             offers += self.parse(data)
             pages = 1 if len(data) < 100 else page + 1
+            time.sleep(1)  # one page a second: shops block bursts
             page += 1
         return offers
 
@@ -365,7 +366,7 @@ SHOPS = [
     PrestaShop("Souilah Electronique", "https://souilah-electronique.tn"),
     ElectronicShop("Electronic Shop", "https://es-online.tn", parallel=2, per_10s=15),  # refuses quick bursts
     PrestaShop("2B Trading", "https://2btrading.tn"),  # does not say what is in stock
-    WooCommerce("SELI", "https://seli.tn"),
+    WooCatalog("SELI", "https://seli.tn"),  # its firewall blocks bursts of searches
 ]
 
 # shops that cannot be searched by the plugin get a button that opens their search in your browser

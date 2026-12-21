@@ -317,12 +317,12 @@ class Fade(wx.Control):
 class Stepper(wx.Panel):
     """One rounded pill: a round minus, the number you can type, a round plus."""
 
-    def __init__(self, parent, value="1", digits=5):
+    def __init__(self, parent, value="1", digits=5, less="One board less", more="One board more"):
         super().__init__(parent)
         self.SetBackgroundColour(PAGE)
         self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
-        self.minus = Pill(self, "", "minus", "One board less", style="flat", small=True, round_only=True)
-        self.plus = Pill(self, "", "plus", "One board more", style="flat", small=True, round_only=True)
+        self.minus = Pill(self, "", "minus", less, style="flat", small=True, round_only=True)
+        self.plus = Pill(self, "", "plus", more, style="flat", small=True, round_only=True)
         self.field = wx.TextCtrl(self, value=value, style=wx.TE_CENTRE | wx.BORDER_NONE,
                                  size=(self.FromDIP(14 + 9 * digits), -1))
         self.field.SetFont(font("sans", 12, bold=True))

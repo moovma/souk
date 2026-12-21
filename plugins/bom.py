@@ -10,7 +10,94 @@ import time
 
 from . import match
 
+# the two fields Souk writes on each footprint, and reads back when the window opens
+FIELD_VENDOR = "Vendor"
+FIELD_LINK = "Vendor Link"
+FIELD_QTY = "Vendor Qty"  # how many per board, only when the user changed it
+REMOVED = "Removed from BOM"
+
 MPN_FIELDS = ("MPN", "Part Number", "PartNumber", "Part_Number", "Manufacturer_Part_Number", "MFR.Part", "LCSC Part")
+
+
+def dnp_count(board):
+    """Parts marked Do Not Populate (or left out of the BOM): Souk does not buy them."""
+    import pcbnew
+
+    count = 0
+    for footprint in board.GetFootprints():
+        if match.is_bought(footprint.GetReference()) and (
+                footprint.IsDNP() or footprint.GetAttributes() & pcbnew.FP_EXCLUDE_FROM_BOM):
+            count += 1
+    return count
+
+
+def board_state(board):
+    """{reference: {"link", "qty", "removed"}} from the fields Souk saved on the board."""
+    found = {}
+    for footprint in board.GetFootprints():
+        try:
+            if not footprint.HasField(FIELD_VENDOR):
+                continue
+            link = footprint.GetFieldText(FIELD_LINK).strip() if footprint.HasField(FIELD_LINK) else ""
+            qty = footprint.GetFieldText(FIELD_QTY).strip() if footprint.HasField(FIELD_QTY) else ""
+            found[footprint.GetReference()] = {
+                "link": link if link.startswith(("https://", "http://")) else "",
+                "qty": int(qty) if qty.isdigit() else 0,
+                "removed": footprint.GetFieldText(FIELD_VENDOR).strip() == REMOVED,
+            }
+        except Exception:
+            pass
+    return found
+
+
+def _set_field(footprint, name, text):
+    """Add or change a hidden field on a footprint (KiCad 9 and 10 name this differently)."""
+    import pcbnew
+
+    try:
+        footprint.SetField(name, text)
+        field = footprint.GetField(name)
+    except Exception:
+        field = footprint.GetFieldByName(name) if hasattr(footprint, "GetFieldByName") else None
+        if field is None:
+            field = pcbnew.PCB_FIELD(footprint, footprint.GetNextFieldOrdinal())
+            field.SetName(name)
+            footprint.AddField(field)
+        field.SetText(text)
+    field.SetVisible(False)  # it is data, not something to print on the board
+
+
+def save_fields(board, lines):
+    """Write the chosen shop and link on each footprint. Returns how many footprints changed."""
+    wanted = {}
+    for line in lines:
+        offer = line.choice.offer if line.choice else None
+        if line.removed:
+            values = (REMOVED, "")
+        elif offer:
+            values = (offer.shop, offer.url)
+        else:
+            continue
+        for ref in line.part.refs:
+            wanted[ref] = values + (str(line.per_board) if line.per_board else "",)
+    count = 0
+    for footprint in board.GetFootprints():
+        values = wanted.get(footprint.GetReference())
+        if values:
+            _set_field(footprint, FIELD_VENDOR, values[0])
+            _set_field(footprint, FIELD_LINK, values[1])
+            if values[2] or footprint.HasField(FIELD_QTY):
+                _set_field(footprint, FIELD_QTY, values[2])
+            count += 1
+    if count:
+        try:
+            import pcbnew
+
+            board.SetModified()
+            pcbnew.Refresh()
+        except Exception:
+            pass
+    return count
 
 
 def read_parts(board):
@@ -52,21 +139,27 @@ class Line:
         self.custom = ""  # words the user typed to say what the part really is
         self.offers = []  # everything the shops returned, including what did not match
         self.donors = []  # modules that carry the part, found on request
+        self.only = ""  # the one shop the user wants to buy from, "" for any
+        self.per_board = 0  # how many to buy per board when the user changed it, 0: as many as the board has
+        self.removed = False  # left out of the BOM by the user
 
     def others(self):
         """Products the shops returned that did not pass the matching: the user may still choose one."""
         known = {m.offer.url for m in self.matches}
         loose = [match.Match(o, match.CHECK, "not matched to your part: check it fits", 1)
-                 for o in self.offers if o.url not in known]
+                 for o in self.offers if o.url not in known and self.sold_by(o.shop)]
         return match.sort_search(self.part.title, loose)
+
+    def sold_by(self, shop):
+        return not self.only or shop == self.only
 
     def manual(self, url):
         """What the user chose by hand, even if the matching would not have shown it."""
         for found in self.donors:
-            if found.offer.url == url:
+            if found.offer.url == url and self.sold_by(found.offer.shop):
                 return found
         for offer in self.offers:
-            if offer.url == url:
+            if offer.url == url and self.sold_by(offer.shop):
                 return match.Match(offer, match.CHECK, "chosen by you: check it fits", 1)
         return None
 
@@ -74,7 +167,7 @@ class Line:
         """Pick the best offer: in stock, the right part, then the cheapest, then the closest shop."""
         if offers is not None:
             self.offers = offers
-        self.matches = matches
+        self.matches = matches = [m for m in matches if self.sold_by(m.offer.shop)]
         needed = self.needed(boards)
         # a module is never chosen on its own in place of a bare part: the user can still pick it
         fitting = [m for m in matches if "module, not" not in m.note]
@@ -91,7 +184,9 @@ class Line:
 
             automatic = min(close, key=lambda m: (round(distance(m) / 25), m.cost(needed)))
             extra = automatic.cost(needed) - cheapest.cost(needed)
-            if automatic is cheapest or extra < 0.0005:
+            if self.only:
+                self.reason = "Best pick at %s: the right part at its lowest price" % self.only
+            elif automatic is cheapest or extra < 0.0005:
                 self.reason = "Best pick: the right part at the lowest price"
                 if km and distance(automatic) < far and len({m.offer.shop for m in close}) > 1:
                     self.reason += ", from the closest shop"
@@ -106,13 +201,18 @@ class Line:
         self.searched = True
 
     def needed(self, boards):
-        return self.part.quantity * boards
+        return (self.per_board or self.part.quantity) * boards
 
     def total(self, boards):
         return self.choice.cost(self.needed(boards)) if self.choice else 0.0
 
 
+def kept(lines):
+    return [line for line in lines if not line.removed]
+
+
 def totals(lines, boards):
+    lines = kept(lines)
     found = [line for line in lines if line.choice]
     per_shop = {}
     for line in found:
@@ -356,6 +456,7 @@ def export(project_file, lines, boards, pdf_links=False):
     """
     if not project_file:
         raise RuntimeError("Save your board first (Ctrl+S).")
+    lines = kept(lines)
     project = os.path.splitext(os.path.basename(project_file))[0]
     folder = os.path.join(os.path.dirname(os.path.abspath(project_file)), project + "-souk")
     os.makedirs(folder, exist_ok=True)

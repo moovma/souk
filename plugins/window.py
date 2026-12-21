@@ -191,6 +191,7 @@ class SoukWindow(wx.Dialog):
         self.free_words = ""
         self.free_waiting = 0
         self.shop_filter = ""
+        self.dnp = 0  # parts marked Do Not Populate on the board
         self.show_others = False  # also list products that did not match the part
         self.shown = None  # what the cards show now, to rebuild them only when it changes
         self.rebuild_timer = None
@@ -213,11 +214,7 @@ class SoukWindow(wx.Dialog):
         root.Add(self._header(), 0, wx.EXPAND)
         root.Add(self._toolbar(), 0, wx.EXPAND)
         root.Add(self._line(), 0, wx.EXPAND)
-        middle = wx.BoxSizer(wx.HORIZONTAL)
-        middle.Add(self._parts_side(), 4, wx.EXPAND | wx.ALL, self.FromDIP(16))
-        middle.Add(self._line(vertical=True), 0, wx.EXPAND)
-        middle.Add(self._offers_side(), 6, wx.EXPAND | wx.TOP | wx.LEFT | wx.RIGHT, self.FromDIP(16))
-        root.Add(middle, 1, wx.EXPAND)
+        root.Add(self._panes(), 1, wx.EXPAND)
         root.Add(self._footer(), 0, wx.EXPAND)
         self.SetSizer(root)
 
@@ -226,6 +223,7 @@ class SoukWindow(wx.Dialog):
         self.SetMinSize((self.FromDIP(980), self.FromDIP(560)))
         self.Bind(wx.EVT_CLOSE, self.on_close)
         self.cards.Bind(wx.EVT_SIZE, self.on_cards_resized)
+        wx.CallAfter(self.place_edges)
 
     # layout, in the style of www.moovma.tn
 
@@ -297,6 +295,14 @@ class SoukWindow(wx.Dialog):
         self.query.ShowCancelButton(True)
         row.Add(self.query, 1, wx.ALIGN_CENTER_VERTICAL)
 
+        names = [shop.name for shop in self.searcher.shops]
+        self.shop = wx.Choice(bar, choices=["All shops"] + names)
+        self.shop.SetFont(ui.font("sans", 10))
+        self.shop.SetToolTip("Buy everything from one shop")
+        self.shop.SetSelection(names.index(self.settings["only"]) + 1 if self.settings.get("only") in names else 0)
+        row.Add(ui.label(bar, "Shop"), 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT | wx.RIGHT, self.FromDIP(16))
+        row.Add(self.shop, 0, wx.ALIGN_CENTER_VERTICAL)
+
         self.near = ui.button(bar, "Nearest shop: off", "use",
                               "When on, a shop close to you wins if it costs only a little more", small=True)
         row.Add(self.near, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, self.FromDIP(16))
@@ -320,6 +326,7 @@ class SoukWindow(wx.Dialog):
         self.query.Bind(wx.EVT_TEXT_ENTER, self.on_search)
         self.query.Bind(wx.EVT_SEARCHCTRL_SEARCH_BTN, self.on_search)
         self.query.Bind(wx.EVT_SEARCHCTRL_CANCEL_BTN, lambda event: self.back_to_board())
+        self.shop.Bind(wx.EVT_CHOICE, self.on_shop)
         self.near.Bind(wx.EVT_BUTTON, self.on_near)
         self.place.Bind(wx.EVT_CHOICE, self.on_place)
         self.minus.Bind(wx.EVT_BUTTON, lambda event: self.set_boards(self.get_boards() - 1))
@@ -328,11 +335,88 @@ class SoukWindow(wx.Dialog):
         self.refresh_button.Bind(wx.EVT_BUTTON, lambda event: self.start_search(fresh=True))
         return bar
 
-    def _parts_side(self):
+    # blocks you can resize: drag an edge, double-click it to go back to the first sizes
+
+    def _line_in(self, parent):
+        line = ui.panel(parent, ui.LINE)
+        line.SetMinSize((-1, 1))
+        return line
+
+    def _panes(self):
+        pad = self.FromDIP(16)
+        self.split = wx.SplitterWindow(self, style=wx.SP_LIVE_UPDATE | wx.SP_NOBORDER)
+        left = wx.Panel(self.split)
+        right = wx.Panel(self.split)
+        for panel in (left, right):
+            panel.SetBackgroundColour(ui.WHITE)
         box = wx.BoxSizer(wx.VERTICAL)
-        box.Add(ui.label(self, "Your board", "01"), 0, wx.BOTTOM, self.FromDIP(10))
+        box.Add(self._parts_side(left), 1, wx.EXPAND | wx.ALL, pad)
+        left.SetSizer(box)
+
+        self.side = wx.SplitterWindow(right, style=wx.SP_LIVE_UPDATE | wx.SP_NOBORDER)
+        self.top = wx.ScrolledWindow(self.side, style=wx.VSCROLL)
+        self.top.SetBackgroundColour(ui.WHITE)
+        self.top.SetScrollRate(0, self.FromDIP(12))
+        self.top.SetSizer(self._offers_top(self.top))
+        bottom = wx.Panel(self.side)
+        bottom.SetBackgroundColour(ui.WHITE)
+        bottom.SetSizer(self._offers_cards(bottom))
+        self.side.SplitHorizontally(self.top, bottom, self.FromDIP(330))
+        box = wx.BoxSizer(wx.VERTICAL)
+        box.Add(self.side, 1, wx.EXPAND | wx.TOP | wx.LEFT | wx.RIGHT, pad)
+        right.SetSizer(box)
+        self.split.SplitVertically(left, right, self.FromDIP(480))
+
+        for splitter, gravity in ((self.split, 0.4), (self.side, 0.0)):
+            splitter.SetMinimumPaneSize(self.FromDIP(200 if splitter is self.split else 70))
+            splitter.SetSashGravity(gravity)
+            splitter.SetBackgroundColour(ui.LINE)
+            splitter.Bind(wx.EVT_SPLITTER_DCLICK, self.reset_edges)
+            splitter.Bind(wx.EVT_SPLITTER_SASH_POS_CHANGED, self.on_edge_moved)
+        return self.split
+
+    def place_edges(self):
+        """Put the edges where the user left them (as a share of the window, so any window size works)."""
+        if not self:
+            return
+        self.edges_ready = False
+        width, height = self.split.GetSize().width, self.side.GetSize().height
+        if width < 200 or height < 200:
+            return wx.CallLater(100, self.place_edges)
+        self.split.SetSashPosition(int(width * self.settings.get("edge_main", 0.38)))
+        self.side.SetSashPosition(int(height * self.settings.get("edge_side", min(0.7, self.FromDIP(340) / float(height)))))
+        self.edges_ready = True
+
+    def on_edge_moved(self, event):
+        event.Skip()
+        if not getattr(self, "edges_ready", False):
+            return
+        width, height = self.split.GetSize().width, self.side.GetSize().height
+        if width > 0 and height > 0:
+            self.settings["edge_main"] = round(self.split.GetSashPosition() / float(width), 3)
+            self.settings["edge_side"] = round(self.side.GetSashPosition() / float(height), 3)
+            self.save_settings()
+
+    def reset_edges(self, event):
+        event.Veto()  # a double click would hide one block: bring back the first sizes instead
+        self.settings.pop("edge_main", None)
+        self.settings.pop("edge_side", None)
+        self.save_settings()
+        self.place_edges()
+
+    def Layout(self):
+        result = super().Layout()
+        top = getattr(self, "top", None)
+        if top:
+            top.Layout()
+            top.FitInside()
+        return result
+
+    def _parts_side(self, parent):
+        box = wx.BoxSizer(wx.VERTICAL)
+        box.Add(ui.label(parent, "Your board", "01"), 0, wx.BOTTOM, self.FromDIP(10))
         self.parts = Table(
-            self,
+            parent,
             [("Part", 200, wx.LIST_FORMAT_LEFT), ("Qty", 40, wx.LIST_FORMAT_RIGHT),
              ("Shop", 104, wx.LIST_FORMAT_LEFT), ("Stock", 62, wx.LIST_FORMAT_LEFT), ("TND", 64, wx.LIST_FORMAT_RIGHT)],
             self.pictures,
@@ -342,22 +426,37 @@ class SoukWindow(wx.Dialog):
         box.Add(self.parts, 1, wx.EXPAND)
         return box
 
-    def _offers_side(self):
+    def _offers_top(self, top):
         box = wx.BoxSizer(wx.VERTICAL)
-        box.Add(ui.label(self, "Where to buy it", "02"), 0, wx.BOTTOM, self.FromDIP(8))
-        self.title = ui.text(self, "Choose a part", 20, kind="serif")
-        self.refs = ui.text(self, "", 8, colour=ui.MUTED, kind="mono")
-        self.reason = ui.text(self, "", 10, bold=True, colour=ui.GREEN)
+        box.Add(ui.label(top, "Where to buy it", "02"), 0, wx.BOTTOM, self.FromDIP(8))
+        self.title = ui.text(top, "Choose a part", 20, kind="serif")
+        self.refs = ui.text(top, "", 8, colour=ui.MUTED, kind="mono")
+        self.reason = ui.text(top, "", 10, bold=True, colour=ui.GREEN)
         box.Add(self.title)
         box.Add(self.refs, 0, wx.TOP, self.FromDIP(4))
         box.Add(self.reason, 0, wx.TOP, self.FromDIP(4))
-        self.hint = ui.text(self, "", 9, colour=ui.AMBER)
+        self.hint = ui.text(top, "", 9, colour=ui.AMBER)
         box.Add(self.hint, 0, wx.TOP, self.FromDIP(4))
+        edit = wx.BoxSizer(wx.HORIZONTAL)
+        edit.Add(ui.label(top, "Buy per board"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, self.FromDIP(10))
+        stepper = ui.Stepper(top, "1", 4, "One less per board", "One more per board")
+        self.qty_minus, self.qty_plus, self.qty = stepper.minus, stepper.plus, stepper.field
+        edit.Add(stepper, 0, wx.ALIGN_CENTER_VERTICAL)
+        self.remove_button = ui.button(top, "Remove from BOM", "minus",
+                                       "Leave this part out of the BOM and the order lists", small=True)
+        edit.Add(self.remove_button, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, self.FromDIP(12))
+        box.Add(edit, 0, wx.TOP, self.FromDIP(8))
+        self.edit_row = edit
+        edit.ShowItems(False)
+        self.qty.Bind(wx.EVT_TEXT, self.on_qty_typed)
+        self.qty_minus.Bind(wx.EVT_BUTTON, lambda event: self.step_qty(-1))
+        self.qty_plus.Bind(wx.EVT_BUTTON, lambda event: self.step_qty(1))
+        self.remove_button.Bind(wx.EVT_BUTTON, lambda event: self.toggle_removed())
         row = wx.BoxSizer(wx.HORIZONTAL)
-        self.retarget = wx.TextCtrl(self, style=wx.TE_PROCESS_ENTER, size=(-1, self.FromDIP(30)))
+        self.retarget = wx.TextCtrl(top, style=wx.TE_PROCESS_ENTER, size=(-1, self.FromDIP(30)))
         self.retarget.SetFont(ui.font("sans", 10))
         self.retarget.SetHint("Not what you meant? Say what this part is: rotary encoder EC11, LM2596 module...")
-        self.retarget_button = ui.button(self, "Search", "search", "Search the shops for these words, for this part only", small=True)
+        self.retarget_button = ui.button(top, "Search", "search", "Search the shops for these words, for this part only", small=True)
         row.Add(self.retarget, 1, wx.ALIGN_CENTER_VERTICAL)
         row.Add(self.retarget_button, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, self.FromDIP(6))
         box.Add(row, 0, wx.EXPAND | wx.TOP, self.FromDIP(8))
@@ -365,9 +464,9 @@ class SoukWindow(wx.Dialog):
         self.retarget_button.Bind(wx.EVT_BUTTON, self.on_retarget)
         self.retarget_row = row
         self.tools = wx.WrapSizer(wx.HORIZONTAL, 0)
-        self.best_button = ui.button(self, "Best pick", "refresh", "Forget your choice and let Souk pick again", small=True)
-        self.others_button = ui.button(self, "Show other products", "search", "Also list products that Souk did not match to this part", small=True)
-        self.donor_button = ui.button(self, "Find a module with it", "chip", "Search for modules that already carry this part", small=True)
+        self.best_button = ui.button(top, "Best pick", "refresh", "Forget your choice and let Souk pick again", small=True)
+        self.others_button = ui.button(top, "Show other products", "search", "Also list products that Souk did not match to this part", small=True)
+        self.donor_button = ui.button(top, "Find a module with it", "chip", "Search for modules that already carry this part", small=True)
         for tool in (self.best_button, self.others_button, self.donor_button):
             self.tools.Add(tool, 0, wx.RIGHT | wx.BOTTOM, self.FromDIP(6))
         self.best_button.Bind(wx.EVT_BUTTON, lambda event: self.best_pick())
@@ -376,8 +475,11 @@ class SoukWindow(wx.Dialog):
         box.Add(self.tools, 0, wx.EXPAND | wx.TOP, self.FromDIP(8))
         self.chips = wx.WrapSizer(wx.HORIZONTAL, 0)  # 0: chips keep their size
         box.Add(self.chips, 0, wx.EXPAND | wx.TOP | wx.BOTTOM, self.FromDIP(8))
-        box.Add(self._line(), 0, wx.EXPAND)
-        self.cards = wx.ScrolledWindow(self, style=wx.VSCROLL)
+        return box
+    def _offers_cards(self, bottom):
+        box = wx.BoxSizer(wx.VERTICAL)
+        box.Add(self._line_in(bottom), 0, wx.EXPAND)
+        self.cards = wx.ScrolledWindow(bottom, style=wx.VSCROLL)
         self.cards.SetBackgroundColour(ui.WHITE)
         self.cards.SetScrollRate(0, self.FromDIP(24))
         self.cards.SetSizer(wx.BoxSizer(wx.VERTICAL))
@@ -385,9 +487,9 @@ class SoukWindow(wx.Dialog):
         box.Add(self.cards, 1, wx.EXPAND)
         if shops.BROWSE_ONLY:
             others = wx.BoxSizer(wx.HORIZONTAL)
-            others.Add(ui.label(self, "Not listed here? Look on"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, self.FromDIP(6))
+            others.Add(ui.label(bottom, "Not listed here? Look on"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, self.FromDIP(6))
             for name, url in shops.BROWSE_ONLY:
-                other = ui.button(self, name, "open", "Opens %s's search in your browser" % name, small=True)
+                other = ui.button(bottom, name, "open", "Opens %s's search in your browser" % name, small=True)
                 other.Bind(wx.EVT_BUTTON, lambda event, u=url: self.browse(u))
                 others.Add(other, 0, wx.LEFT, self.FromDIP(4))
             box.Add(others, 0, wx.TOP | wx.BOTTOM, self.FromDIP(10))
@@ -409,12 +511,29 @@ class SoukWindow(wx.Dialog):
         self.total = ui.text(footer, "0.000 TND", 24, colour=ui.WHITE, kind="serif")
         total.Add(self.total, 0, wx.ALIGN_RIGHT)
         row.Add(total, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, self.FromDIP(20))
+        self.save_button = ui.button(footer, "Save to board", "use",
+                                     "Write the chosen shop and link in two hidden fields of each part (Vendor, Vendor Link)")
+        row.Add(self.save_button, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, self.FromDIP(10))
         self.export_button = ui.button(footer, "Export BOM + PDF", "export",
                                        "The BOM for Excel and one PDF order list per shop", primary=True)
         row.Add(self.export_button, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, self.FromDIP(16))
         footer.SetSizer(row)
         self.export_button.Bind(wx.EVT_BUTTON, lambda event: self.on_export())
+        self.save_button.Bind(wx.EVT_BUTTON, lambda event: self.on_save_board())
         return footer
+
+    # one shop only
+
+    def only_shop(self):
+        return self.shop.GetStringSelection() if self.shop.GetSelection() > 0 else ""
+
+    def on_shop(self, event):
+        self.settings["only"] = self.only_shop()
+        self.save_settings()
+        self.shop_filter = ""
+        for line in self.lines:
+            line.only = self.only_shop()
+        self.rerank()
 
     # where you are
 
@@ -496,6 +615,8 @@ class SoukWindow(wx.Dialog):
         self.lines = [bom.Line(part) for part in bom.read_parts(board)]
         for line in self.lines:
             line.custom = self.saved_choices().get("words|" + line.part.key, "")
+            line.only = self.only_shop()
+        self.restore()
         self.selected = None
         self.paint_parts()
         if self.lines:
@@ -503,6 +624,85 @@ class SoukWindow(wx.Dialog):
         else:
             self.status.SetLabel("No parts on this board yet.")
         self.start_search()
+
+    def restore(self):
+        """What the user chose last time: from this computer, else from the fields saved on the board."""
+        first = self.project() not in self.choices  # never opened on this computer: read what the board remembers
+        saved = self.choices.setdefault(self.project(), {})
+        if first:
+            state = bom.board_state(self.board)
+            for line in self.lines:
+                found = next((state[ref] for ref in line.part.refs if ref in state), None)
+                if not found:
+                    continue
+                key = line.part.key
+                if found["link"]:
+                    saved[key] = found["link"]
+                if found["qty"] and found["qty"] != line.part.quantity:
+                    saved["qty|" + key] = found["qty"]
+                if found["removed"]:
+                    saved["skip|" + key] = 1
+            self._save_choices()
+        for line in self.lines:
+            key = line.part.key
+            line.per_board = int(saved.get("qty|" + key, 0) or 0)
+            line.removed = bool(saved.get("skip|" + key))
+        self.dnp = bom.dnp_count(self.board)
+
+    # quantity per board, and leaving a part out
+
+    def on_qty_typed(self, event):
+        typed = self.qty.GetValue()
+        digits = "".join(c for c in typed if c in "0123456789")
+        if digits != typed:
+            self.qty.ChangeValue(digits)
+            self.qty.SetInsertionPointEnd()
+        if self.selected and digits:
+            self.set_per_board(self.selected, int(digits))
+
+    def step_qty(self, change):
+        line = self.selected
+        if line:
+            number = min(max((line.per_board or line.part.quantity) + change, 1), MAX_BOARDS)
+            self.qty.ChangeValue(str(number))
+            self.set_per_board(line, number)
+
+    def set_per_board(self, line, number):
+        number = min(max(number, 1), MAX_BOARDS)
+        line.per_board = 0 if number == line.part.quantity else number
+        saved = self.choices.setdefault(self.project(), {})
+        if line.per_board:
+            saved["qty|" + line.part.key] = line.per_board
+        else:
+            saved.pop("qty|" + line.part.key, None)
+        self._save_choices()
+        self.rerank()
+
+    def toggle_removed(self):
+        line = self.selected
+        if not line:
+            return
+        line.removed = not line.removed
+        saved = self.choices.setdefault(self.project(), {})
+        if line.removed:
+            saved["skip|" + line.part.key] = 1
+        else:
+            saved.pop("skip|" + line.part.key, None)
+        self._save_choices()
+        self.paint_part(self.lines.index(line))
+        self.paint_summary()
+        self.shown = None
+        self.paint_offers()
+
+    def on_save_board(self):
+        try:
+            count = bom.save_fields(self.board, self.lines)
+        except Exception as error:
+            wx.MessageBox("Souk could not write on the board:\n%s" % error, TITLE, wx.ICON_WARNING, self)
+            return
+        self.detail.SetLabel(
+            "Shop and link written in %d part%s. Save your board (Ctrl+S) to keep them; Souk loads them next time." % (
+                count, "" if count == 1 else "s") if count else "Nothing to save yet: no part has a product.")
 
     def start_search(self, fresh=False):
         if not self.lines:
@@ -623,14 +823,16 @@ class SoukWindow(wx.Dialog):
         self.parts.SetItem(number, 0, "%s  (%s)" % (line.part.title, refs))
         self.parts.SetItem(number, 1, str(line.needed(boards)))
         stock = ""
-        if choice:
+        if line.removed:
+            shop, price, colour = "removed", "", ui.MUTED
+        elif choice:
             shop, price = choice.offer.shop, money(line.total(boards))
             stock = {True: "Yes", None: "Ask", False: "No"}[choice.offer.stock]
             colour = ui.RED if choice.offer.stock is False else ui.AMBER if choice.verdict == match.CHECK else ui.BLACK
         elif not line.searched:
             shop, price, colour = "searching...", "", ui.MUTED
         else:
-            shop = "your choice" if line.matches else "not found"
+            shop = "your choice" if line.matches else "not sold there" if line.only else "not found"
             price, colour = "", ui.RED
         self.parts.SetItem(number, 2, shop)
         self.parts.SetItem(number, 3, stock)
@@ -644,10 +846,14 @@ class SoukWindow(wx.Dialog):
         summary = bom.totals(self.lines, boards)
         self.total.SetLabel("%s TND" % money(summary["total"]))
         head = "%d of %d parts found" % (summary["found"], summary["lines"])
+        if self.only_shop():
+            head += " at %s" % self.only_shop()
         if self.searching:
             head = "Searching %d shops.  %s so far" % (len(self.searcher.shops), head)
         if summary["check"]:
             head += ",  %d to check" % summary["check"]
+        if self.dnp:
+            head += ",  %d Do Not Populate skipped" % self.dnp
         self.status.SetLabel(head)
         if not self.exporting:
             by_shop = "   ".join("%s %s" % (name, money(value))
@@ -659,15 +865,16 @@ class SoukWindow(wx.Dialog):
         self.Layout()
 
     def offers_now(self):
+        only = self.only_shop()
         if not self.selected:
-            return list(self.free)
+            return [m for m in self.free if not only or m.offer.shop == only]
         line = self.selected
         items = list(line.matches) + list(line.donors)
         if self.show_others:
             items += line.others()
         seen, unique = set(), []
         for found in items:
-            if found.offer.url not in seen:
+            if found.offer.url not in seen and line.sold_by(found.offer.shop):
                 seen.add(found.offer.url)
                 unique.append(found)
         return unique
@@ -801,11 +1008,18 @@ class SoukWindow(wx.Dialog):
         if line:
             self.title.SetLabel(line.part.title)
             self.refs.SetLabel(self._refs_text(line).upper())
-            self.reason.SetLabel(line.reason if line.choice else "")
+            self.reason.SetLabel("Left out of your BOM and the order lists" if line.removed
+                                 else line.reason if line.choice else "")
+            self.edit_row.ShowItems(True)
+            if not self.qty.HasFocus():
+                self.qty.ChangeValue(str(line.per_board or line.part.quantity))
+            self.remove_button.SetLabel("Put back in BOM" if line.removed else "Remove from BOM")
             ideas = match.donors(line.part)
             weak = not line.choice or line.choice.offer.stock is False
             width = max(self.FromDIP(300), self.cards.GetSize().width - self.FromDIP(24))
-            if ideas and weak:
+            if line.only and not line.choice and line.searched:
+                self.hint.SetLabel("%s does not sell it. Pick \"All shops\" at the top to find it elsewhere." % line.only)
+            elif ideas and weak:
                 self.hint.SetLabel(("Not available? " if line.choice else "Not found? ") + ideas[0][1] + " "
                                    "Using a module means taking the part off it with a soldering iron or hot air.")
             elif weak and line.searched:
@@ -820,7 +1034,7 @@ class SoukWindow(wx.Dialog):
                 self.retarget.ChangeValue(line.custom)
             self.best_button.Show(bool(line.custom or (line.choice and line.reason == "Your choice")))
             self.others_button.SetLabel("Hide other products" if self.show_others else "Show other products")
-            self.others_button.Show(bool(line.offers))
+            self.others_button.Show(self.show_others or bool(line.others()))
             self.donor_button.Show(bool(ideas))
             self.donor_button.SetLabel("Find a module with it" if not line.donors else "Search modules again")
         elif self.free_words:
@@ -833,6 +1047,7 @@ class SoukWindow(wx.Dialog):
             for widget in (self.best_button, self.others_button, self.donor_button):
                 widget.Show(False)
             self.retarget_row.ShowItems(False)
+            self.edit_row.ShowItems(False)
             self.hint.SetLabel("")
         wx.CallAfter(self.Layout)
         counts = {}
@@ -845,7 +1060,7 @@ class SoukWindow(wx.Dialog):
         state = ([m.offer.url for m in visible[:MAX_CARDS]], line.choice.offer.url if line and line.choice else "",
                  line.reason if line else "", self.shop_filter, sorted(counts.items()), self.place_in_use(),
                  self.get_boards(), bool(line and line.searched), self.free_waiting > 0, self.show_others,
-                 len(line.donors) if line else 0, width // 40)
+                 len(line.donors) if line else 0, self.only_shop(), line.per_board if line else 0, width // 40)
         if state == self.shown:
             self.Layout()
             return
@@ -875,7 +1090,7 @@ class SoukWindow(wx.Dialog):
         if len(counts) < 2:
             return
         for shop, count in [("", total)] + sorted(counts.items(), key=lambda item: -item[1]):
-            chip = ui.button(self, "%s  %d" % (shop or "All shops", count), small=True,
+            chip = ui.button(self.top, "%s  %d" % (shop or "All shops", count), small=True,
                              style="chip_on" if shop == self.shop_filter else "chip")
             chip.Bind(wx.EVT_BUTTON, lambda event, s=shop: wx.CallAfter(self.filter_shop, s))
             self.chips.Add(chip, 0, wx.RIGHT | wx.BOTTOM, self.FromDIP(6))
@@ -892,7 +1107,8 @@ class SoukWindow(wx.Dialog):
             if (line and not line.searched) or (not line and self.free_waiting > 0):
                 words = "Asking the shops..."
             elif line:
-                words = "No shop sells this part. Try the search box, or the shops below."
+                words = ("Nothing at %s for this part." % line.only if line.only
+                         else "No shop sells this part. Try the search box, or the shops below.")
             elif self.free_words:
                 words = "Nothing found. Try a part number, or a French name such as \"condensateur\"."
             else:

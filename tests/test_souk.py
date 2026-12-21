@@ -58,6 +58,76 @@ def test_matching():
     assert pack.per_item == 10 and pack.cost(12) == 4.0
 
 
+def test_one_shop():
+    part = match.Part(["R1"], "10k", R1206)
+    offers = [shops.Offer("A", "R\u00e9sistance CMS 10K 1206", 0.1, "https://a"),
+              shops.Offer("B", "R\u00e9sistance CMS 10K 1206", 0.9, "https://b")]
+    line = bom.Line(part)
+    line.only = "B"
+    line.set_matches(match.rank(part, offers), "https://a", offers=offers)  # a choice made in another shop
+    assert line.choice.offer.shop == "B" and [m.offer.shop for m in line.matches] == ["B"] and not line.others()
+    line.only = "C"
+    line.set_matches(match.rank(part, offers), "https://a")
+    assert line.choice is None
+    line.only = ""
+    line.set_matches(match.rank(part, offers), "https://a")
+    assert line.choice.offer.shop == "A"
+
+
+def test_edit_and_board_fields():
+    r = match.Part(["R1", "R2"], "10k", R1206)
+    d = match.Part(["D1"], "SS14", "D_SMA")
+    offers_r = [shops.Offer("A", "R\u00e9sistance CMS 10K 1206", 0.1, "https://a/r")]
+    offers_d = [shops.Offer("B", "Diode SS14 SMA", 0.3, "https://b/d")]
+    one, two = bom.Line(r), bom.Line(d)
+    one.set_matches(match.rank(r, offers_r), offers=offers_r)
+    two.set_matches(match.rank(d, offers_d), offers=offers_d)
+    assert bom.totals([one, two], 1)["total"] == 0.5  # 2 x 0.1 + 0.3
+    one.per_board = 5  # the user wants 5 per board
+    assert one.needed(2) == 10 and bom.totals([one, two], 2)["total"] == 1.6
+    two.removed = True  # and no diode at all
+    summary = bom.totals([one, two], 1)
+    assert summary["total"] == 0.5 and summary["lines"] == 1
+    folder = tempfile.mkdtemp()
+    csv_path, page, sheets = bom.export(os.path.join(folder, "p.kicad_pcb"), [one, two], 1)
+    with open(csv_path, encoding="utf-8-sig") as f:
+        rows = list(csv.reader(f, delimiter=";"))
+    assert len(rows) == 4 and rows[1][1] == "5" and "SS14" not in str(rows) and len(sheets) == 1
+
+    try:
+        import pcbnew
+    except ImportError:
+        return  # only KiCad's own Python has the board API
+    board = pcbnew.BOARD()
+    for ref, value, name, dnp in (("R1", "4.7k", R1206, False), ("R3", "10k", R1206, False), ("C9", "22u 50V", "CP_Radial_D5.0mm_P2.00mm", True)):
+        footprint = pcbnew.FOOTPRINT(board)
+        footprint.SetReference(ref)
+        footprint.SetValue(value)
+        footprint.SetFPID(pcbnew.LIB_ID("", name))
+        footprint.SetDNP(dnp)
+        board.Add(footprint)
+    parts = bom.read_parts(board)
+    assert bom.dnp_count(board) == 1 and len(parts) == 2 and not any("C9" in p.refs for p in parts)  # the DNP part is not bought
+    lines = [bom.Line(p) for p in parts]
+    for line, url in zip(lines, ("https://a/1", "https://b/2")):
+        offer = shops.Offer("Shop " + url[-1], "x", 1.0, url)
+        line.choice = match.Match(offer, match.GOOD, "", 1)
+    lines[1].per_board, lines[0].removed = 7, False
+    third = bom.Line(match.Part(["C9"], "22u 50V", "CP_Radial_D5.0mm_P2.00mm"))  # a part the user removed
+    third.removed = True
+    lines.append(third)
+    assert bom.save_fields(board, lines) == sum(len(l.part.refs) for l in lines)
+    saved = os.path.join(tempfile.mkdtemp(), "again.kicad_pcb")
+    pcbnew.SaveBoard(saved, board)
+    state = bom.board_state(pcbnew.LoadBoard(saved))
+    one, two = state[lines[0].part.refs[0]], state[lines[1].part.refs[0]]
+    assert one["link"] == "https://a/1" and not one["removed"] and one["qty"] == 0
+    assert two["link"] == "https://b/2" and two["qty"] == 7
+    assert state["C9"]["removed"] and state["C9"]["link"] == ""
+    first = next(f for f in pcbnew.LoadBoard(saved).GetFootprints() if f.GetReference() == lines[0].part.refs[0])
+    assert first.GetFieldText(bom.FIELD_VENDOR) == "Shop 1" and not first.GetField(bom.FIELD_VENDOR).IsVisible()
+
+
 def test_shop_answers():
     woo = shops.WooCommerce("W", "https://w").parse(
         [{"name": "NE555 &#8211; DIP", "permalink": "https://w/p", "is_in_stock": True, "sku": "A1",
@@ -164,6 +234,8 @@ def test_online():
 if __name__ == "__main__":
     test_values()
     test_matching()
+    test_one_shop()
+    test_edit_and_board_fields()
     test_shop_answers()
     test_search_and_export()
     test_best_pick()
